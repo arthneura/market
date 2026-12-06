@@ -114,12 +114,17 @@ func NewMux(db *store.Store) *http.ServeMux {
 		var sig [64]byte
 		copy(pub[:], ctrl)
 		copy(sig[:], sigb)
-		msg := announce.Message(idHex, strings.TrimSpace(body.URL), body.ExpiresAt)
-		if err := announce.Verify(pub, sig, msg, body.ExpiresAt); err != nil {
+		deliverURL := strings.TrimSpace(body.URL)
+		if err := announce.ValidateURL(deliverURL); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		msg := announce.Message(idHex, deliverURL, body.ExpiresAt)
+		if err := announce.VerifyBounded(pub, sig, msg, body.ExpiresAt, announce.MaxLifetime); err != nil {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 			return
 		}
-		if err := db.SetDeliverURL(r.Context(), id, strings.TrimSpace(body.URL)); err != nil {
+		if err := db.SetDeliverURL(r.Context(), id, deliverURL); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}

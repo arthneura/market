@@ -1,177 +1,212 @@
 package main
 
 import (
-    "bytes"
-    "encoding/hex"
-    "encoding/json"
-    "flag"
-    "fmt"
-    "log"
-    "net/http"
-    "os"
-    "path/filepath"
-    "strings"
+	"bytes"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 
-    "github.com/arthneura/arthneura-market/internal/deliver"
 	"github.com/arthneura/arthneura-market/internal/merkle"
 )
 
+const marketMaxBytes = 1 << 20 // max size of a market API response
+
 type stamp struct {
-    OfferID         int64  `json:"offer_id"`
-    Ready           bool   `json:"ready"`
-    Reason          string `json:"reason"`
-    MerkleRoot      string `json:"merkle_root"`
-    TotalChunks     int64  `json:"total_chunks"`
-    CommitmentID    string `json:"commitment_id"`
+	OfferID      int64  `json:"offer_id"`
+	Ready        bool   `json:"ready"`
+	Reason       string `json:"reason"`
+	MerkleRoot   string `json:"merkle_root"`
+	TotalChunks  int64  `json:"total_chunks"`
+	CommitmentID string `json:"commitment_id"`
 }
 
 type commitment struct {
-    CommitmentID string `json:"commitment_id"`
-    MerkleRoot   string `json:"merkle_root"`
-    TotalChunks  int64  `json:"total_chunks"`
-    DeliverURL   string `json:"deliver_url"`
-    Status       string `json:"status"`
+	CommitmentID string `json:"commitment_id"`
+	MerkleRoot   string `json:"merkle_root"`
+	TotalChunks  int64  `json:"total_chunks"`
+	DeliverURL   string `json:"deliver_url"`
+	Status       string `json:"status"`
+}
+
+func envInt(name string, def int) int {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		log.Fatalf("%s must be a positive integer", name)
+	}
+	return n
+}
+
+func loadLimits() limits {
+	return limits{
+		MaxChunks:     envInt("PULL_MAX_CHUNKS", 10000),
+		MaxChunkBytes: envInt("PULL_MAX_CHUNK_BYTES", 1<<20),
+		MaxTotalBytes: envInt("PULL_MAX_TOTAL_BYTES", 256<<20),
+	}
+}
+
+// cleanCommitmentID accepts 32-byte hex (optional 0x) and returns lowercase hex.
+// It is used in a file path, so it must never contain anything else.
+func cleanCommitmentID(s string) (string, error) {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "0x")
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 32 {
+		return "", fmt.Errorf("commitment id must be 32-byte hex")
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func checkDeliverURL(raw string) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "", fmt.Errorf("bad deliver_url")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("deliver_url must be http or https")
+	}
+	return raw, nil
 }
 
 func main() {
-    offer := flag.Int64("offer", 0, "accepted offer id")
-    id := flag.String("id", os.Getenv("COMMITMENT_ID"), "commitment id hex")
-    flag.Parse()
-    market := os.Getenv("MARKET_URL")
-    if market == "" {
-        market = "http://127.0.0.1:8080"
-    }
+	offer := flag.Int64("offer", 0, "accepted offer id")
+	id := flag.String("id", os.Getenv("COMMITMENT_ID"), "commitment id hex")
+	flag.Parse()
+	market := os.Getenv("MARKET_URL")
+	if market == "" {
+		market = "http://127.0.0.1:8080"
+	}
 
-    var rootHex string
-    var total int
-    var base string
-    var label string
+	lim := loadLimits()
+	client := newClient(time.Duration(envInt("PULL_TIMEOUT_SEC", 30)) * time.Second)
 
-    if *offer > 0 {
-        var s stamp
-        if err := getJSON(fmt.Sprintf("%s/v1/offers/%d/stamp", market, *offer), &s); err != nil {
-            log.Fatal(err)
-        }
-        if !s.Ready {
-            log.Fatalf("stamp not ready: %s", s.Reason)
-        }
-        if s.CommitmentID == "" {
-            log.Fatal("stamp missing commitment_id")
-        }
-        var c commitment
-        if err := getJSON(market+"/v1/commitments/"+s.CommitmentID, &c); err != nil {
-            log.Fatal(err)
-        }
-        if strings.TrimSpace(c.DeliverURL) == "" {
-            log.Fatal("no deliver_url — provider must announce first")
-        }
-        if c.MerkleRoot != s.MerkleRoot || c.TotalChunks != s.TotalChunks {
-            log.Fatal("stamp root does not match indexed commitment")
-        }
-        rootHex = s.MerkleRoot
-        total = int(s.TotalChunks)
-        base = strings.TrimRight(c.DeliverURL, "/")
-        label = fmt.Sprintf("offer=%d commitment=%s", s.OfferID, s.CommitmentID)
-    } else {
-        *id = strings.TrimSpace(*id)
-        if *id == "" {
-            log.Fatal("pass -offer N or -id COMMITMENT_HEX")
-        }
-        var c commitment
-        if err := getJSON(market+"/v1/commitments/"+*id, &c); err != nil {
-            log.Fatal(err)
-        }
-        if strings.TrimSpace(c.DeliverURL) == "" {
-            log.Fatal("no deliver_url — provider must announce first")
-        }
-        rootHex = c.MerkleRoot
-        total = int(c.TotalChunks)
-        base = strings.TrimRight(c.DeliverURL, "/")
-        label = "commitment=" + c.CommitmentID
-    }
+	var rootHex, deliverURL, cid, label string
+	var totalN int64
 
-    rootb, err := hex.DecodeString(rootHex)
-    if err != nil || len(rootb) != 32 {
-        log.Fatal("bad merkle_root on board")
-    }
-    var root [32]byte
-    copy(root[:], rootb)
-    if total <= 0 {
-        log.Fatal("total_chunks missing")
-    }
-    log.Printf("%s url=%s total=%d root=%s", label, base, total, rootHex)
+	if *offer > 0 {
+		var s stamp
+		if err := getJSON(client, fmt.Sprintf("%s/v1/offers/%d/stamp", market, *offer), &s, marketMaxBytes); err != nil {
+			log.Fatal(err)
+		}
+		if !s.Ready {
+			log.Fatalf("stamp not ready: %s", s.Reason)
+		}
+		if s.CommitmentID == "" {
+			log.Fatal("stamp missing commitment_id")
+		}
+		c0, err := cleanCommitmentID(s.CommitmentID)
+		if err != nil {
+			log.Fatal(err)
+		}
+		var c commitment
+		if err := getJSON(client, market+"/v1/commitments/"+c0, &c, marketMaxBytes); err != nil {
+			log.Fatal(err)
+		}
+		if strings.TrimSpace(c.DeliverURL) == "" {
+			log.Fatal("no deliver_url — provider must announce first")
+		}
+		if c.MerkleRoot != s.MerkleRoot || c.TotalChunks != s.TotalChunks {
+			log.Fatal("stamp root does not match indexed commitment")
+		}
+		rootHex = s.MerkleRoot
+		totalN = s.TotalChunks
+		deliverURL = c.DeliverURL
+		cid = c0
+		label = fmt.Sprintf("offer=%d commitment=%s", s.OfferID, c0)
+	} else {
+		c0, err := cleanCommitmentID(*id)
+		if err != nil {
+			log.Fatal("pass -offer N or -id COMMITMENT_HEX: ", err)
+		}
+		var c commitment
+		if err := getJSON(client, market+"/v1/commitments/"+c0, &c, marketMaxBytes); err != nil {
+			log.Fatal(err)
+		}
+		if strings.TrimSpace(c.DeliverURL) == "" {
+			log.Fatal("no deliver_url — provider must announce first")
+		}
+		rootHex = c.MerkleRoot
+		totalN = c.TotalChunks
+		deliverURL = c.DeliverURL
+		cid = c0
+		label = "commitment=" + c0
+	}
 
-    outDir := os.Getenv("EVIDENCE_DIR")
-    if outDir == "" {
-        cid := strings.TrimPrefix(strings.TrimSpace(os.Getenv("COMMITMENT_ID")), "0x")
-        if cid == "" && strings.Contains(label, "commitment=") {
-            parts := strings.Split(label, "commitment=")
-            cid = strings.TrimSpace(parts[len(parts)-1])
-        }
-        if cid == "" {
-            cid = "unknown"
-        }
-        home, _ := os.UserHomeDir()
-        outDir = filepath.Join(home, ".arthneura", "artifacts", cid)
-    }
-    if err := os.MkdirAll(outDir, 0o755); err != nil {
-        log.Fatal(err)
-    }
+	base, err := checkDeliverURL(deliverURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	rootb, err := hex.DecodeString(rootHex)
+	if err != nil || len(rootb) != 32 {
+		log.Fatal("bad merkle_root on board")
+	}
+	var root [32]byte
+	copy(root[:], rootb)
+	if totalN <= 0 {
+		log.Fatal("total_chunks missing")
+	}
+	if totalN > int64(lim.MaxChunks) {
+		log.Fatalf("total_chunks %d exceeds limit %d (PULL_MAX_CHUNKS)", totalN, lim.MaxChunks)
+	}
+	total := int(totalN)
+	log.Printf("%s url=%s total=%d root=%s", label, base, total, rootHex)
 
-    var all []byte
-    for i := 0; i < total; i++ {
-        var box deliver.ChunkBox
-        if err := getJSON(fmt.Sprintf("%s/chunks/%d", base, i), &box); err != nil {
-            log.Fatal(err)
-        }
-        if !deliver.VerifyBox(box, total, root) {
-            raw, _, _ := deliver.DecodeBox(box)
-            h := merkle.HashBytes(raw)
-            fmt.Printf("CHUNK_HASH_%d=0x%x\n", i, h)
-            log.Fatalf("chunk %d VERIFY FAIL against board root", i)
-        }
-        raw, _, err := deliver.DecodeBox(box)
-        if err != nil {
-            log.Fatal(err)
-        }
-        if err := os.WriteFile(filepath.Join(outDir, fmt.Sprintf("%d.bin", i)), raw, 0o644); err != nil {
-            log.Fatal(err)
-        }
-        h := merkle.HashBytes(raw)
-        fmt.Printf("CHUNK_HASH_%d=0x%x\n", i, h)
-        all = append(all, raw...)
-        log.Printf("chunk %d ok", i)
-    }
-    received := filepath.Join(outDir, "received.bin")
-    if err := os.WriteFile(received, all, 0o644); err != nil {
-        log.Fatal(err)
-    }
-    var lines [][]byte
-    for i := 0; i < total; i++ {
-        raw, err := os.ReadFile(filepath.Join(outDir, fmt.Sprintf("%d.bin", i)))
-        if err != nil {
-            log.Fatal(err)
-        }
-        lines = append(lines, raw)
-    }
-    csvPath := filepath.Join(outDir, "received.csv")
-    if err := os.WriteFile(csvPath, append(bytes.Join(lines, []byte("\n")), '\n'), 0o644); err != nil {
-        log.Fatal(err)
-    }
-    fmt.Printf("RECEIVED_FILE=%s\n", csvPath)
-    fmt.Printf("RECEIVED_BIN=%s\n", received)
-    fmt.Printf("EVIDENCE_DIR=%s\n", outDir)
-    log.Printf("all chunks verified")
-}
+	outDir := os.Getenv("EVIDENCE_DIR")
+	if outDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			log.Fatal(err)
+		}
+		outDir = filepath.Join(home, ".arthneura", "artifacts", cid)
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		log.Fatal(err)
+	}
 
-func getJSON(url string, dest any) error {
-    res, err := http.Get(url)
-    if err != nil {
-        return err
-    }
-    defer res.Body.Close()
-    if res.StatusCode != 200 {
-        return fmt.Errorf("%s -> %s", url, res.Status)
-    }
-    return json.NewDecoder(res.Body).Decode(dest)
+	var all []byte
+	var lines [][]byte
+	for i := 0; i < total; i++ {
+		raw, err := fetchChunk(client, base, i, total, root, lim)
+		if err != nil {
+			var vf *verifyFailError
+			if errors.As(err, &vf) {
+				fmt.Printf("CHUNK_HASH_%d=0x%x\n", vf.Index, vf.Hash)
+			}
+			log.Fatal(err)
+		}
+		if len(all)+len(raw) > lim.MaxTotalBytes {
+			log.Fatalf("payload exceeds %d bytes (PULL_MAX_TOTAL_BYTES)", lim.MaxTotalBytes)
+		}
+		if err := os.WriteFile(filepath.Join(outDir, fmt.Sprintf("%d.bin", i)), raw, 0o644); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("CHUNK_HASH_%d=0x%x\n", i, merkle.HashBytes(raw))
+		all = append(all, raw...)
+		lines = append(lines, raw)
+		log.Printf("chunk %d ok", i)
+	}
+
+	received := filepath.Join(outDir, "received.bin")
+	if err := os.WriteFile(received, all, 0o644); err != nil {
+		log.Fatal(err)
+	}
+	csvPath := filepath.Join(outDir, "received.csv")
+	if err := os.WriteFile(csvPath, append(bytes.Join(lines, []byte("\n")), '\n'), 0o644); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("RECEIVED_FILE=%s\n", csvPath)
+	fmt.Printf("RECEIVED_BIN=%s\n", received)
+	fmt.Printf("EVIDENCE_DIR=%s\n", outDir)
+	log.Printf("all chunks verified")
 }

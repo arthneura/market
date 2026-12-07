@@ -89,8 +89,13 @@ func mountOffers(mux *http.ServeMux, db *store.Store) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 			return
 		}
-		if err := db.CancelOffer(r.Context(), id); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		who, err := store.DecodeDid(body.Did)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad did"})
+			return
+		}
+		if err := db.CancelOffer(r.Context(), id, who); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "status": "cancelled"})
@@ -123,7 +128,12 @@ func mountOffers(mux *http.ServeMux, db *store.Store) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 			return
 		}
-		item, err := db.CounterOffer(r.Context(), id, body.Price, time.Now().Add(time.Duration(body.ExpiresIn)*time.Second))
+		who, err := store.DecodeDid(body.Did)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad did"})
+			return
+		}
+		item, err := db.CounterOffer(r.Context(), id, who, body.Price, time.Now().Add(time.Duration(body.ExpiresIn)*time.Second))
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return

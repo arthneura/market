@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -99,6 +100,9 @@ func (d Descriptor) Validate(opt Options) error {
 	case d.Method == methodHTTP && opt.AllowLocal:
 	default:
 		return invalid("method must be %q, got %q", MethodHTTPS, d.Method)
+	}
+	if d.Seq > math.MaxInt64 {
+		return invalid("seq is too large")
 	}
 	if d.Seq == 0 {
 		return invalid("seq must be at least 1")

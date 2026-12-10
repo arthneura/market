@@ -222,6 +222,7 @@ func NewMux(db *store.Store) *http.ServeMux {
 		}
 		writeJSON(w, http.StatusOK, item)
 	})
+	mountDelivery(mux, db)
 	mountOffers(mux, db)
     mux.HandleFunc("POST /v1/faucet", faucet.Handler)
 	mountNext(mux, db)

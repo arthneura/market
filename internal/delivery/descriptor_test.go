@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -158,5 +159,18 @@ func TestHashChangesWithEveryField(t *testing.T) {
 	}
 	if validDescriptor().Hash() != base {
 		t.Error("hash must be deterministic")
+	}
+}
+
+func TestValidateSeqUpperBound(t *testing.T) {
+	d := validDescriptor()
+	d.Seq = math.MaxInt64
+	if err := d.Validate(opts()); err != nil {
+		t.Fatalf("the largest storable seq must be accepted: %v", err)
+	}
+	d.Seq = uint64(math.MaxInt64) + 1
+	err := d.Validate(opts())
+	if err == nil || !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a seq beyond int64 must be rejected, got %v", err)
 	}
 }

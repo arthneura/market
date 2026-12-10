@@ -23,16 +23,17 @@ type Agent struct {
 }
 
 type Commitment struct {
-	CommitmentID string `json:"commitment_id"`
-	Provider     string `json:"provider"`
-	Consumer     string `json:"consumer"`
-	MerkleRoot   string `json:"merkle_root"`
-	TotalChunks  int64  `json:"total_chunks"`
-	ExpiresAt    int64  `json:"expires_at"`
-	Block        int64  `json:"block"`
-	Status       string `json:"status"`
-	DeliverURL   string `json:"deliver_url,omitempty"`
-	Metadata     string `json:"metadata,omitempty"`
+	CommitmentID string    `json:"commitment_id"`
+	Provider     string    `json:"provider"`
+	Consumer     string    `json:"consumer"`
+	MerkleRoot   string    `json:"merkle_root"`
+	TotalChunks  int64     `json:"total_chunks"`
+	ExpiresAt    int64     `json:"expires_at"`
+	Block        int64     `json:"block"`
+	Status       string    `json:"status"`
+	DeliverURL   string    `json:"deliver_url,omitempty"`
+	Metadata     string    `json:"metadata,omitempty"`
+	Delivery     *Delivery `json:"delivery,omitempty"`
 }
 
 func Open(ctx context.Context, dsn string) (*Store, error) {
@@ -155,7 +156,8 @@ func (s *Store) ListCommitments(ctx context.Context) ([]Commitment, error) {
 	rows, err := s.pool.Query(ctx, `
         SELECT commitment_id, provider, consumer, merkle_root,
                COALESCE(total_chunks,0), COALESCE(expires_at,0), COALESCE(block,0),
-               COALESCE(status, 'registered'), COALESCE(deliver_url, ''), COALESCE(metadata, '')
+               COALESCE(status, 'registered'), COALESCE(deliver_url, ''), COALESCE(metadata, ''),
+               delivery_descriptor, delivery_signature
         FROM commitments
         ORDER BY updated_at DESC
     `)
@@ -182,7 +184,8 @@ func (s *Store) GetCommitment(ctx context.Context, idHex string) (Commitment, er
 	row := s.pool.QueryRow(ctx, `
         SELECT commitment_id, provider, consumer, merkle_root,
                COALESCE(total_chunks,0), COALESCE(expires_at,0), COALESCE(block,0),
-               COALESCE(status, 'registered'), COALESCE(deliver_url, ''), COALESCE(metadata, '')
+               COALESCE(status, 'registered'), COALESCE(deliver_url, ''), COALESCE(metadata, ''),
+               delivery_descriptor, delivery_signature
         FROM commitments
         WHERE commitment_id = $1
     `, raw)
@@ -218,13 +221,14 @@ func scanCommitment(row scanner) (Commitment, error) {
 	var id, provider, consumer, root []byte
 	var chunks, expires, block int64
 	var status, deliver, meta string
-	if err := row.Scan(&id, &provider, &consumer, &root, &chunks, &expires, &block, &status, &deliver, &meta); err != nil {
+	var descJSON, sigBytes []byte
+	if err := row.Scan(&id, &provider, &consumer, &root, &chunks, &expires, &block, &status, &deliver, &meta, &descJSON, &sigBytes); err != nil {
 		if err == pgx.ErrNoRows {
 			return Commitment{}, err
 		}
 		return Commitment{}, err
 	}
-	return Commitment{
+	c := Commitment{
 		CommitmentID: hex.EncodeToString(id),
 		Provider:     hex.EncodeToString(provider),
 		Consumer:     hex.EncodeToString(consumer),
@@ -235,5 +239,6 @@ func scanCommitment(row scanner) (Commitment, error) {
 		Status:       status,
 		DeliverURL:   deliver,
 		Metadata:     meta,
-	}, nil
+	}
+	return withDelivery(c, descJSON, sigBytes), nil
 }

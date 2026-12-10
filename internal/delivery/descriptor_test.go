@@ -111,14 +111,14 @@ func TestParseRoundTrip(t *testing.T) {
 
 func TestParseRejects(t *testing.T) {
 	cases := map[string]string{
-		"empty":          ``,
-		"not json":       `hello`,
-		"unknown field":  `{"v":1,"method":"https","base_url":"https://a.example.com","seq":1,"expires_at":1,"token":"x"}`,
-		"trailing data":  `{"v":1,"method":"https","base_url":"https://a.example.com","seq":1,"expires_at":1}{}`,
-		"negative seq":   `{"v":1,"method":"https","base_url":"https://a.example.com","seq":-1,"expires_at":1}`,
-		"wrong type":     `{"v":"1","method":"https","base_url":"https://a.example.com","seq":1,"expires_at":1}`,
-		"too large":      `{"v":1,"method":"` + strings.Repeat("a", MaxDescriptorBytes) + `"}`,
-		"array":          `[1,2,3]`,
+		"empty":         ``,
+		"not json":      `hello`,
+		"unknown field": `{"v":1,"method":"https","base_url":"https://a.example.com","seq":1,"expires_at":1,"token":"x"}`,
+		"trailing data": `{"v":1,"method":"https","base_url":"https://a.example.com","seq":1,"expires_at":1}{}`,
+		"negative seq":  `{"v":1,"method":"https","base_url":"https://a.example.com","seq":-1,"expires_at":1}`,
+		"wrong type":    `{"v":"1","method":"https","base_url":"https://a.example.com","seq":1,"expires_at":1}`,
+		"too large":     `{"v":1,"method":"` + strings.Repeat("a", MaxDescriptorBytes) + `"}`,
+		"array":         `[1,2,3]`,
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {

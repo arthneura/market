@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/arthneura/arthneura-market/internal/delivery"
 	"github.com/arthneura/arthneura-market/internal/merkle"
 )
 
@@ -29,11 +30,12 @@ type stamp struct {
 }
 
 type commitment struct {
-	CommitmentID string `json:"commitment_id"`
-	MerkleRoot   string `json:"merkle_root"`
-	TotalChunks  int64  `json:"total_chunks"`
-	DeliverURL   string `json:"deliver_url"`
-	Status       string `json:"status"`
+	CommitmentID string     `json:"commitment_id"`
+	MerkleRoot   string     `json:"merkle_root"`
+	TotalChunks  int64      `json:"total_chunks"`
+	DeliverURL   string     `json:"deliver_url"`
+	Delivery     *announced `json:"delivery"`
+	Status       string     `json:"status"`
 }
 
 func envInt(name string, def int) int {
@@ -89,9 +91,16 @@ func main() {
 	}
 
 	lim := loadLimits()
-	client := newClient(time.Duration(envInt("PULL_TIMEOUT_SEC", 30)) * time.Second)
+	timeout := time.Duration(envInt("PULL_TIMEOUT_SEC", 30)) * time.Second
+	client := newClient(timeout)
+	allowLocal := os.Getenv("ARTHNEURA_ALLOW_LOCAL_DELIVERY") == "1"
+	controller, err := controllerFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
 
-	var rootHex, deliverURL, cid, label string
+	var rootHex, cid, label string
+	var com commitment
 	var totalN int64
 
 	if *offer > 0 {
@@ -113,15 +122,12 @@ func main() {
 		if err := getJSON(client, market+"/v1/commitments/"+c0, &c, marketMaxBytes); err != nil {
 			log.Fatal(err)
 		}
-		if strings.TrimSpace(c.DeliverURL) == "" {
-			log.Fatal("no deliver_url — provider must announce first")
-		}
+		com = c
 		if c.MerkleRoot != s.MerkleRoot || c.TotalChunks != s.TotalChunks {
 			log.Fatal("stamp root does not match indexed commitment")
 		}
 		rootHex = s.MerkleRoot
 		totalN = s.TotalChunks
-		deliverURL = c.DeliverURL
 		cid = c0
 		label = fmt.Sprintf("offer=%d commitment=%s", s.OfferID, c0)
 	} else {
@@ -133,19 +139,24 @@ func main() {
 		if err := getJSON(client, market+"/v1/commitments/"+c0, &c, marketMaxBytes); err != nil {
 			log.Fatal(err)
 		}
-		if strings.TrimSpace(c.DeliverURL) == "" {
-			log.Fatal("no deliver_url — provider must announce first")
-		}
+		com = c
 		rootHex = c.MerkleRoot
 		totalN = c.TotalChunks
-		deliverURL = c.DeliverURL
 		cid = c0
 		label = "commitment=" + c0
 	}
 
-	base, err := checkDeliverURL(deliverURL)
+	src, err := pickSource(com, cid, controller, delivery.Options{AllowLocal: allowLocal}, os.Getenv("PULL_REQUIRE_DESCRIPTOR") == "1")
 	if err != nil {
 		log.Fatal(err)
+	}
+	base := src.base
+	dataClient := client
+	if !src.legacy {
+		dataClient = newGuardedClient(timeout, allowLocal)
+		if !src.verified {
+			log.Printf("note: the descriptor signature was NOT verified; set PROVIDER_CONTROLLER to the provider's controller public key (from your own chain node)")
+		}
 	}
 	rootb, err := hex.DecodeString(rootHex)
 	if err != nil || len(rootb) != 32 {
@@ -160,7 +171,7 @@ func main() {
 		log.Fatalf("total_chunks %d exceeds limit %d (PULL_MAX_CHUNKS)", totalN, lim.MaxChunks)
 	}
 	total := int(totalN)
-	log.Printf("%s url=%s total=%d root=%s", label, base, total, rootHex)
+	log.Printf("%s url=%s (%s) total=%d root=%s", label, base, src.label, total, rootHex)
 
 	outDir := os.Getenv("EVIDENCE_DIR")
 	if outDir == "" {
@@ -177,7 +188,7 @@ func main() {
 	var all []byte
 	var lines [][]byte
 	for i := 0; i < total; i++ {
-		raw, err := fetchChunk(client, base, i, total, root, lim)
+		raw, err := fetchChunk(dataClient, base, i, total, root, lim)
 		if err != nil {
 			var vf *verifyFailError
 			if errors.As(err, &vf) {

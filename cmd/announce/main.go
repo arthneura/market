@@ -17,7 +17,14 @@ func main() {
 	id := flag.String("id", "", "commitment id hex")
 	url := flag.String("url", "http://127.0.0.1:8090", "deliver url")
 	exp := flag.Int64("exp", time.Now().Unix()+3600, "unix expiry")
+	baseURL := flag.String("base-url", "", "v2: delivery base URL (https://host[:port][/path]); switches to the descriptor format")
+	seq := flag.Uint64("seq", 0, "v2: announcement counter, must grow with every announcement (default: current unix time)")
+	ttl := flag.Duration("ttl", time.Hour, "v2: how long the descriptor stays valid (max 24h)")
 	flag.Parse()
+	if *baseURL != "" {
+		runV2(*id, *baseURL, *seq, *ttl)
+		return
+	}
 	if *id == "" {
 		log.Fatal("-id required")
 	}

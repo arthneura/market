@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go checks and Postgres scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test
+        run: go test ./...
+
+      - name: Postgres binaries
+        run: |
+          if ! find /usr/lib/postgresql -name initdb 2>/dev/null | grep -q .; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql
+          fi
+          echo "PGBIN=$(dirname "$(find /usr/lib/postgresql -name initdb | sort | tail -1)")" >> "$GITHUB_ENV"
+
+      - name: Migrations
+        run: bash scripts/test-migrations.sh
+
+      - name: Delivery API tests (real Postgres)
+        run: bash scripts/test-delivery-api.sh
+
+      - name: End-to-end delivery flow
+        run: bash scripts/e2e-delivery.sh

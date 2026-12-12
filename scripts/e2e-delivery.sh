@@ -25,7 +25,10 @@ if [ ! -x "$PGBIN/initdb" ]; then
 fi
 
 cleanup() {
-  [ -n "$PIDS" ] && kill $PIDS 2>/dev/null
+  for p in $PIDS; do
+    kill "$p" 2>/dev/null
+    wait "$p" 2>/dev/null
+  done
   "$PGBIN/pg_ctl" -D "$WORK/pg" -m immediate stop >/dev/null 2>&1
   rm -rf "$WORK"
 }

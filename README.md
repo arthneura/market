@@ -32,7 +32,7 @@ If a PR makes the API or the indexer sign extrinsics or move balances, it is in 
 3. Lets two sides pass signed offers. This is conversation only, no money moves.
 4. Attaches a Merkle spec (root, chunk count, expiry in blocks) to an accepted offer.
 5. Says when a stamp is ready for `register_commitment` on chain.
-6. Records a delivery URL after the commitment exists.
+6. Records a signed delivery descriptor (where to fetch the bytes) after the commitment exists.
 7. Names the next chain call for a given offer or commitment. It never makes the call.
 
 Accepted schemas: `csv.v1`, `bytes.v1`, `api.v1`, `job.v1`, `meter.v1`. The match is exact and lowercase. An empty or unknown schema is rejected with `400`. Notes on each: [`docs/schemas/README.md`](docs/schemas/README.md).
@@ -241,7 +241,9 @@ For an offer with no linked commitment, `/next` returns `ready: false` with a re
 
 ### Delivery
 
-After a commitment exists, the provider announces where the bytes can be fetched:
+After a commitment exists, the provider announces where the bytes can be fetched. The current format is a signed **delivery descriptor** (`POST /v1/commitments/{id}/delivery`); the older single-URL route still works for local demos. The full flow, the rules and what is and is not verified are in [`docs/delivery.md`](docs/delivery.md).
+
+The older single-URL form:
 
 ```bash
 SIGNER=alice go run ./cmd/announce -id COMMITMENT_ID
@@ -256,7 +258,7 @@ go run ./cmd/provider
 go run ./cmd/pull -offer 3
 ```
 
-`cmd/provider` serves `GET /root` and `GET /chunks/{i}`. It binds `0.0.0.0:8090` unless `DELIVER_ADDR` is set. For a local-only demo:
+`cmd/provider` serves `GET /root` and `GET /chunks/{i}`. It binds `127.0.0.1:8090` unless `DELIVER_ADDR` is set, and it speaks plain HTTP: to serve other machines, put a TLS reverse proxy in front of it ([`docs/delivery.md`](docs/delivery.md)). The local-only form, written out:
 
 ```bash
 DELIVER_ADDR=127.0.0.1:8090 go run ./cmd/provider
@@ -313,6 +315,7 @@ go test ./internal/merkle
 go test ./internal/offersign
 go test ./internal/schema
 go test ./internal/announce
+go test ./internal/delivery
 go test ./internal/deliver
 go test ./pkg/client
 go test ./cmd/csvcheck

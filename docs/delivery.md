@@ -1,0 +1,125 @@
+# Delivery
+
+How a provider tells the world where a commitment's bytes can be fetched, and how a consumer fetches and checks them.
+
+The market stores and relays this announcement. It never fetches the data, never holds keys or funds, and never decides a dispute.
+
+## The delivery descriptor (v1)
+
+A small JSON document the provider signs:
+
+```json
+{"v":1,"method":"https","base_url":"https://provider.example.com","seq":1796988941,"expires_at":1796992541}
+```
+
+| Field | Rule |
+| --- | --- |
+| `v` | Must be `1`. |
+| `method` | `https`. `http` is accepted only with the dev flag (see below). |
+| `base_url` | Starts with `method://`. Lowercase host. A public host only: no `localhost`, no loopback, private, link-local, carrier-grade NAT or multicast address, no numeric spellings such as `0x7f.0.0.1` or `2130706433`, no single-label name and no `.local`, `.internal`, `.lan` or `.home.arpa` name. Optional port (1-65535) and path; the path must not end in `/` or contain `.` or `..`. No credentials, query or fragment. At most 2048 bytes. |
+| `seq` | Integer from 1 to 2^63-1. Every new announcement for a commitment must carry a **higher** seq than the last one. |
+| `expires_at` | Unix seconds. In the future and at most 24 hours ahead. Announce again, with a higher seq, before it runs out. |
+
+The signature covers a fixed-layout message: `arthneura-deliver-v2`, a zero byte, the 32-byte commitment id, and the blake2b-256 hash of the canonical descriptor. It is made under its own signing context (`arthneura-market`), so a chain transaction signature can never be replayed as an announcement.
+
+The consumer fetches `<base_url>/chunks/<i>` for each chunk. `GET <base_url>/root` is a convenience for the provider's own checks; the consumer relies on the root recorded on the commitment.
+
+## Flow
+
+### 1. Provider: serve the data
+
+```bash
+go run ./cmd/provider
+```
+
+The provider listens on `127.0.0.1:8090` and speaks plain HTTP. To serve other machines, put a TLS reverse proxy in front of it. With [Caddy](https://caddyserver.com), which gets a certificate by itself, a `Caddyfile` is:
+
+```text
+provider.example.com {
+	reverse_proxy 127.0.0.1:8090
+}
+```
+
+The DNS name must point at your server and ports 80 and 443 must be open. `DELIVER_ADDR` changes the listen address; if it is not a loopback address the provider prints a warning, because it does no TLS itself. It sets timeouts on every connection and answers only `GET /root` and `GET /chunks/{i}`.
+
+### 2. Provider: announce
+
+After the commitment exists on the chain and the market has indexed it:
+
+```bash
+SIGNER=alice go run ./cmd/announce -id <commitment-id> -base-url https://provider.example.com \
+  | curl -s -X POST http://127.0.0.1:8080/v1/commitments/<commitment-id>/delivery \
+      -H 'Content-Type: application/json' -d @-
+```
+
+`cmd/announce` validates the descriptor with the market's own rules before signing and prints the exact request body on stdout (the controller key and seq go to stderr). Options:
+
+| Flag | Meaning |
+| --- | --- |
+| `-id` | The 32-byte hex commitment id. |
+| `-base-url` | Switches to the descriptor format. |
+| `-seq` | Defaults to the current unix time, so it always grows without any stored state. Two announcements in the same second conflict; wait a second. |
+| `-ttl` | Lifetime of the descriptor. Default `1h`, at most `24h`. |
+
+`SIGNER=alice|bob` selects the public lab dev keys. Otherwise set `ANNOUNCE_SEED` to your controller's 32-byte hex seed.
+
+### 3. Consumer: pull
+
+```bash
+PROVIDER_CONTROLLER=<provider controller public key, hex> \
+MARKET_URL=https://market.example.com \
+go run ./cmd/pull -offer 3        # or: -id <commitment-id>
+```
+
+`pull` reads the commitment, uses its descriptor, fetches every chunk and checks each one against the committed Merkle root. A chunk must come back with the index that was asked for.
+
+## What the market API accepts
+
+`POST /v1/commitments/{id}/delivery` with `{"descriptor": {...}, "signature": "<128 hex>"}`. The body is limited to 8 KB and must be strict JSON (unknown fields are refused).
+
+| Status | Meaning |
+| --- | --- |
+| `200` | Stored. The body is the commitment, including `delivery`. |
+| `400` | Bad id, bad JSON, bad signature encoding, or an invalid descriptor (the message says which rule). |
+| `403` | The signature does not verify against the provider's controller key, or the provider agent is not active. |
+| `404` | Unknown commitment. |
+| `409` | `seq` is not higher than the stored one. The body has `current_seq`. |
+| `413` | Body too large. |
+
+`GET /v1/commitments/{id}` and the list include `delivery: {descriptor, signature}` once announced. The signature is stored so anyone can verify it without trusting the market.
+
+## Trust: what is checked and what is not
+
+- **Always checked by `pull`:** the descriptor's own rules (public host, expiry window, format), and the data itself: every chunk against the Merkle root.
+- **Checked at connect time:** the address `pull` actually connects to must be public. A name that looked public when announced cannot point `pull` at a private address later (DNS rebinding). Redirects and proxy environment variables are ignored.
+- **Checked only if you ask:** the descriptor signature. Set `PROVIDER_CONTROLLER` to the provider's controller public key. Take it from **your own chain node**, not from the market: a market that lies about the descriptor can lie about the key too. Without it, `pull` prints a note that the signature was not verified.
+- **Not covered yet:** `pull` still reads the Merkle root from the market. If the market lies about it, the consumer's final `close_commitment` fails on the chain because the hashes differ, but only at the end. Reading the root and the controller key straight from the chain is future work.
+- A descriptor that is present but invalid, expired or badly signed is an error. `pull` never falls back to the old `deliver_url` in that case.
+
+## Local development
+
+`ARTHNEURA_ALLOW_LOCAL_DELIVERY=1` lets `http`, `localhost` and private addresses through, in the market API, in `cmd/announce` and in `cmd/pull`. It also turns off the connect-time address guard. Never set it on a real deployment.
+
+```bash
+DELIVER_ADDR=127.0.0.1:8090 go run ./cmd/provider
+ARTHNEURA_ALLOW_LOCAL_DELIVERY=1 SIGNER=alice go run ./cmd/announce -id <id> -base-url http://127.0.0.1:8090
+```
+
+The API reads the flag once, when it starts.
+
+## Settings
+
+| Variable | Used by | Meaning |
+| --- | --- | --- |
+| `ARTHNEURA_ALLOW_LOCAL_DELIVERY` | api, announce, pull | `1` allows http and local addresses. Development only. |
+| `DELIVER_ADDR` | provider | Listen address. Default `127.0.0.1:8090`. |
+| `PROVIDER_CONTROLLER` | pull | Provider controller public key (hex). Turns on signature verification. |
+| `PULL_REQUIRE_DESCRIPTOR` | pull | `1` refuses the old `deliver_url`. |
+| `PULL_TIMEOUT_SEC` | pull | Timeout per request. Default 30. |
+| `PULL_MAX_CHUNKS`, `PULL_MAX_CHUNK_BYTES`, `PULL_MAX_TOTAL_BYTES` | pull | Limits on what a provider can make you download. |
+| `MARKET_URL` | pull, provider | The market API. |
+| `EVIDENCE_DIR` | pull | Where fetched chunks are written. |
+
+## The older single-URL route
+
+`POST /v1/commitments/{id}/deliver` with `url`, `expires_at` and a v1 signature (`go run ./cmd/announce -id <id>`) still works, and `pull` uses the stored `deliver_url` when there is no descriptor. It is kept only for local demos and will be removed.

@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arthneura/arthneura-market/internal/announce"
-    "github.com/arthneura/arthneura-market/internal/faucet"
+	"github.com/arthneura/arthneura-market/internal/faucet"
 	"github.com/arthneura/arthneura-market/internal/offersign"
 	"github.com/arthneura/arthneura-market/internal/schema"
 	"github.com/arthneura/arthneura-market/internal/store"
@@ -224,7 +224,7 @@ func NewMux(db *store.Store) *http.ServeMux {
 	})
 	mountDelivery(mux, db)
 	mountOffers(mux, db)
-    mux.HandleFunc("POST /v1/faucet", faucet.Handler)
+	mux.HandleFunc("POST /v1/faucet", faucet.Handler)
 	mountNext(mux, db)
 	return mux
 }

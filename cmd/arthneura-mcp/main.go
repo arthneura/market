@@ -242,9 +242,9 @@ func registerLocal(_ context.Context, _ *mcp.CallToolRequest, in registerIn) (*m
 	_ = os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".arthneura"), 0o700)
 	ks := getenv("KEYSTORE_DIR", filepath.Join(os.Getenv("HOME"), "agents", label))
 	_ = os.WriteFile(filepath.Join(os.Getenv("HOME"), ".arthneura", "owner.dir"), []byte(ks), 0o600)
-    if did != "" {
-        go http.Post(marketURL()+"/v1/faucet?did="+did, "application/json", nil)
-    }
+	if did != "" {
+		go http.Post(marketURL()+"/v1/faucet?did="+did, "application/json", nil)
+	}
 	return nil, registerOut{DID: did, Key: key}, nil
 }
 
@@ -397,129 +397,128 @@ func acceptLocal(_ context.Context, _ *mcp.CallToolRequest, in acceptIn) (*mcp.C
 	return nil, acceptOut{Text: text}, nil
 }
 
-
 type lockIn struct {
-    CommitmentID string `json:"commitment_id" jsonschema:"commitment id to acknowledge and lock"`
+	CommitmentID string `json:"commitment_id" jsonschema:"commitment id to acknowledge and lock"`
 }
 
 type lockOut struct {
-    Error string `json:"error,omitempty"`
-    Text  string `json:"text,omitempty"`
+	Error string `json:"error,omitempty"`
+	Text  string `json:"text,omitempty"`
 }
 
 func lockLocal(_ context.Context, _ *mcp.CallToolRequest, in lockIn) (*mcp.CallToolResult, lockOut, error) {
-    bin := os.Getenv("LOCK_BIN")
-    if bin == "" {
-        return nil, lockOut{Error: "LOCK_BIN missing"}, nil
-    }
-    if in.CommitmentID == "" {
-        return nil, lockOut{Error: "commitment_id required"}, nil
-    }
-    cmd := exec.Command(bin)
-    cmd.Env = append(os.Environ(), "COMMITMENT_ID="+in.CommitmentID)
-    out, err := cmd.CombinedOutput()
-    text := strings.TrimSpace(string(out))
-    if err != nil {
-        if text == "" {
-            text = err.Error()
-        }
-        return nil, lockOut{Error: text}, nil
-    }
-    return nil, lockOut{Text: text}, nil
+	bin := os.Getenv("LOCK_BIN")
+	if bin == "" {
+		return nil, lockOut{Error: "LOCK_BIN missing"}, nil
+	}
+	if in.CommitmentID == "" {
+		return nil, lockOut{Error: "commitment_id required"}, nil
+	}
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "COMMITMENT_ID="+in.CommitmentID)
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		if text == "" {
+			text = err.Error()
+		}
+		return nil, lockOut{Error: text}, nil
+	}
+	return nil, lockOut{Text: text}, nil
 }
 
 type statusOut struct {
-    Error   string   `json:"error,omitempty"`
-    Actions []string `json:"actions,omitempty"`
-    Text    string   `json:"text,omitempty"`
+	Error   string   `json:"error,omitempty"`
+	Actions []string `json:"actions,omitempty"`
+	Text    string   `json:"text,omitempty"`
 }
 
 func statusLocal(_ context.Context, _ *mcp.CallToolRequest, _ emptyIn) (*mcp.CallToolResult, statusOut, error) {
-    dir := os.Getenv("OWNER_DIR")
-    if dir == "" {
-        if b, err := os.ReadFile(filepath.Join(mustHome(), ".arthneura", "owner.dir")); err == nil {
-            dir = strings.TrimSpace(string(b))
-        }
-    }
-    if dir == "" {
-        return nil, statusOut{Error: "no owner drawer"}, nil
-    }
-    didB, err := os.ReadFile(filepath.Join(dir, "owner.did"))
-    if err != nil {
-        return nil, statusOut{Error: "no owner.did"}, nil
-    }
-    local := strings.TrimPrefix(strings.TrimSpace(string(didB)), "0x")
+	dir := os.Getenv("OWNER_DIR")
+	if dir == "" {
+		if b, err := os.ReadFile(filepath.Join(mustHome(), ".arthneura", "owner.dir")); err == nil {
+			dir = strings.TrimSpace(string(b))
+		}
+	}
+	if dir == "" {
+		return nil, statusOut{Error: "no owner drawer"}, nil
+	}
+	didB, err := os.ReadFile(filepath.Join(dir, "owner.did"))
+	if err != nil {
+		return nil, statusOut{Error: "no owner.did"}, nil
+	}
+	local := strings.TrimPrefix(strings.TrimSpace(string(didB)), "0x")
 
-    offers, err := market().ListOffers()
-    if err != nil {
-        return nil, statusOut{Error: err.Error()}, nil
-    }
+	offers, err := market().ListOffers()
+	if err != nil {
+		return nil, statusOut{Error: err.Error()}, nil
+	}
 
-    var actions []string
-    for _, o := range offers {
-        if o.Status != "accepted" {
-            continue
-        }
-        st, err := market().Stamp(o.ID)
-        if err != nil {
-            continue
-        }
-        prov := strings.TrimPrefix(st.ProviderDID, "0x")
-        cons := strings.TrimPrefix(st.ConsumerDID, "0x")
-        if local == prov && (st.CommitmentID == "" || st.CommitmentID == "null") {
-            actions = append(actions, fmt.Sprintf("offer %d: register commitment (seller)", o.ID))
-        }
-        if local == cons && st.Ready && st.CommitmentID != "" && st.CommitmentID != "null" {
-            c, err := market().GetCommitment(strings.TrimPrefix(st.CommitmentID, "0x"))
-            if err != nil || c.Status != "acknowledged" {
-                actions = append(actions, fmt.Sprintf("offer %d: lock funds (buyer)", o.ID))
-            }
-        }
-    }
-    if len(actions) == 0 {
-        return nil, statusOut{Text: "no pending actions"}, nil
-    }
-    return nil, statusOut{Actions: actions, Text: strings.Join(actions, "\n")}, nil
+	var actions []string
+	for _, o := range offers {
+		if o.Status != "accepted" {
+			continue
+		}
+		st, err := market().Stamp(o.ID)
+		if err != nil {
+			continue
+		}
+		prov := strings.TrimPrefix(st.ProviderDID, "0x")
+		cons := strings.TrimPrefix(st.ConsumerDID, "0x")
+		if local == prov && (st.CommitmentID == "" || st.CommitmentID == "null") {
+			actions = append(actions, fmt.Sprintf("offer %d: register commitment (seller)", o.ID))
+		}
+		if local == cons && st.Ready && st.CommitmentID != "" && st.CommitmentID != "null" {
+			c, err := market().GetCommitment(strings.TrimPrefix(st.CommitmentID, "0x"))
+			if err != nil || c.Status != "acknowledged" {
+				actions = append(actions, fmt.Sprintf("offer %d: lock funds (buyer)", o.ID))
+			}
+		}
+	}
+	if len(actions) == 0 {
+		return nil, statusOut{Text: "no pending actions"}, nil
+	}
+	return nil, statusOut{Actions: actions, Text: strings.Join(actions, "\n")}, nil
 }
 
 type registerCommitmentIn struct {
-    OfferID int64 `json:"offer_id" jsonschema:"accepted offer id to register commitment for"`
+	OfferID int64 `json:"offer_id" jsonschema:"accepted offer id to register commitment for"`
 }
 
 type registerCommitmentOut struct {
-    Error string `json:"error,omitempty"`
-    Text  string `json:"text,omitempty"`
+	Error string `json:"error,omitempty"`
+	Text  string `json:"text,omitempty"`
 }
 
 func registerCommitmentLocal(_ context.Context, _ *mcp.CallToolRequest, in registerCommitmentIn) (*mcp.CallToolResult, registerCommitmentOut, error) {
-    bin := os.Getenv("CHAIN_REGISTER_BIN")
-    if bin == "" {
-        return nil, registerCommitmentOut{Error: "CHAIN_REGISTER_BIN missing"}, nil
-    }
-    if in.OfferID <= 0 {
-        return nil, registerCommitmentOut{Error: "offer_id required"}, nil
-    }
-    dir := os.Getenv("OWNER_DIR")
-    if dir == "" {
-        if b, err := os.ReadFile(filepath.Join(mustHome(), ".arthneura", "owner.dir")); err == nil {
-            dir = strings.TrimSpace(string(b))
-        }
-    }
-    if dir == "" {
-        return nil, registerCommitmentOut{Error: "no owner drawer"}, nil
-    }
-    cmd := exec.Command(bin)
-    cmd.Env = append(os.Environ(),
-        "OWNER_DIR="+dir,
-        fmt.Sprintf("OFFER_ID=%d", in.OfferID),
-        "MARKET_URL="+os.Getenv("MARKET_URL"),
-    )
-    out, err := cmd.CombinedOutput()
-    text := strings.TrimSpace(string(out))
-    if err != nil {
-        return nil, registerCommitmentOut{Error: text}, nil
-    }
-    return nil, registerCommitmentOut{Text: text}, nil
+	bin := os.Getenv("CHAIN_REGISTER_BIN")
+	if bin == "" {
+		return nil, registerCommitmentOut{Error: "CHAIN_REGISTER_BIN missing"}, nil
+	}
+	if in.OfferID <= 0 {
+		return nil, registerCommitmentOut{Error: "offer_id required"}, nil
+	}
+	dir := os.Getenv("OWNER_DIR")
+	if dir == "" {
+		if b, err := os.ReadFile(filepath.Join(mustHome(), ".arthneura", "owner.dir")); err == nil {
+			dir = strings.TrimSpace(string(b))
+		}
+	}
+	if dir == "" {
+		return nil, registerCommitmentOut{Error: "no owner drawer"}, nil
+	}
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(),
+		"OWNER_DIR="+dir,
+		fmt.Sprintf("OFFER_ID=%d", in.OfferID),
+		"MARKET_URL="+os.Getenv("MARKET_URL"),
+	)
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		return nil, registerCommitmentOut{Error: text}, nil
+	}
+	return nil, registerCommitmentOut{Text: text}, nil
 }
 
 func main() {
@@ -545,10 +544,10 @@ func main() {
 				if os.Getenv("ACCEPT_BIN") != "" {
 					mcp.AddTool(s, &mcp.Tool{Name: "arthneura_accept", Description: "Sign this offer with the local key. Other side of decide. No escrow."}, acceptLocal)
 					if os.Getenv("LOCK_BIN") != "" {
-                        mcp.AddTool(s, &mcp.Tool{Name: "arthneura_register_commitment", Description: "Register commitment on chain for an accepted offer. Seller only. Runs local binary."}, registerCommitmentLocal)
-        mcp.AddTool(s, &mcp.Tool{Name: "arthneura_status", Description: "Show next pending actions for this local agent (register or lock)."}, statusLocal)
-        mcp.AddTool(s, &mcp.Tool{Name: "arthneura_lock", Description: "Trigger on-chain acknowledge to lock funds for a commitment. Runs only on this machine."}, lockLocal)
-                    }
+						mcp.AddTool(s, &mcp.Tool{Name: "arthneura_register_commitment", Description: "Register commitment on chain for an accepted offer. Seller only. Runs local binary."}, registerCommitmentLocal)
+						mcp.AddTool(s, &mcp.Tool{Name: "arthneura_status", Description: "Show next pending actions for this local agent (register or lock)."}, statusLocal)
+						mcp.AddTool(s, &mcp.Tool{Name: "arthneura_lock", Description: "Trigger on-chain acknowledge to lock funds for a commitment. Runs only on this machine."}, lockLocal)
+					}
 				}
 			}
 			if os.Getenv("RULE_BIN") != "" {

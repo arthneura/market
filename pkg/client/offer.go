@@ -47,15 +47,15 @@ func (c *Client) CreateOffer(in CreateOfferInput) (Offer, error) {
 }
 
 type Stamp struct {
-    OfferID      int64  `json:"offer_id"`
-    ProviderDID  string `json:"provider_did"`
-    ConsumerDID  string `json:"consumer_did"`
-    Ready        bool   `json:"ready"`
-    Reason       string `json:"reason"`
-    Schema       string `json:"schema"`
-    MerkleRoot   string `json:"merkle_root"`
-    TotalChunks  int64  `json:"total_chunks"`
-    CommitmentID string `json:"commitment_id"`
+	OfferID      int64  `json:"offer_id"`
+	ProviderDID  string `json:"provider_did"`
+	ConsumerDID  string `json:"consumer_did"`
+	Ready        bool   `json:"ready"`
+	Reason       string `json:"reason"`
+	Schema       string `json:"schema"`
+	MerkleRoot   string `json:"merkle_root"`
+	TotalChunks  int64  `json:"total_chunks"`
+	CommitmentID string `json:"commitment_id"`
 }
 
 func (c *Client) Stamp(offerID int64) (Stamp, error) {

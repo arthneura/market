@@ -3,15 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/hex"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
-	"strconv"
 
-	"github.com/arthneura/arthneura-market/internal/deliver"
 	"github.com/arthneura/arthneura-market/internal/merkle"
 )
 
@@ -27,10 +23,7 @@ func main() {
 	offer := flag.Int64("offer", 0, "serve chunks that match this offer stamp")
 	flag.Parse()
 
-	addr := os.Getenv("DELIVER_ADDR")
-	if addr == "" {
-		addr = "0.0.0.0:8090"
-	}
+	addr := deliverAddr(os.Getenv("DELIVER_ADDR"))
 
 	chunks := [][]byte{[]byte("hello"), []byte("world"), []byte("arth")}
 	if *offer > 0 {
@@ -39,7 +32,7 @@ func main() {
 			market = "http://127.0.0.1:8080"
 		}
 		var s stamp
-		if err := getJSON(fmt.Sprintf("%s/v1/offers/%d/stamp", market, *offer), &s); err != nil {
+		if err := fetchJSON(fmt.Sprintf("%s/v1/offers/%d/stamp", market, *offer), &s); err != nil {
 			log.Fatal(err)
 		}
 		if !s.Ready {
@@ -67,26 +60,12 @@ func main() {
 
 	root := merkle.Root(chunks)
 	log.Printf("provider on %s root=%x total=%d", addr, root, len(chunks))
+	if !isLoopbackAddr(addr) {
+		log.Printf("warning: %s is not a loopback address and this server speaks plain HTTP; put a TLS reverse proxy in front of it (docs/delivery.md)", addr)
+	}
+	log.Printf("to announce: SIGNER=... go run ./cmd/announce -id <commitment-id> -base-url https://<your-public-host>")
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /root", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"root":  hex32(root),
-			"total": len(chunks),
-		})
-	})
-	mux.HandleFunc("GET /chunks/{i}", func(w http.ResponseWriter, r *http.Request) {
-		i, err := strconv.Atoi(r.PathValue("i"))
-		if err != nil || i < 0 || i >= len(chunks) {
-			http.Error(w, "chunk not found", http.StatusNotFound)
-			return
-		}
-		box := deliver.EncodeBox(i, chunks[i], merkle.Proof(chunks, i))
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(box)
-	})
-	log.Fatal(http.ListenAndServe(addr, mux))
+	log.Fatal(newServer(addr, newHandler(chunks, root)).ListenAndServe())
 }
 
 func splitPayload(payload []byte, n int) [][]byte {
@@ -121,18 +100,6 @@ func splitPayload(payload []byte, n int) [][]byte {
 		out[i] = payload[start:end]
 	}
 	return out
-}
-
-func getJSON(url string, dest any) error {
-	res, err := http.Get(url)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return fmt.Errorf("%s -> %s", url, res.Status)
-	}
-	return json.NewDecoder(res.Body).Decode(dest)
 }
 
 func hex32(h [32]byte) string {

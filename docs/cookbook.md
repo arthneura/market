@@ -36,7 +36,7 @@ ready true means the chain commitment matches the spec. Still does not mean pay.
 
 Unsigned listing or offer is rejected.
 Use cmd/offer-sign with SIGNER=alice or SIGNER=bob, then POST the JSON.
-Announce a deliver URL with cmd/announce and POST /v1/commitments/ID/deliver.
+Announce a delivery descriptor with `cmd/announce -base-url ...` and POST it to /v1/commitments/ID/delivery (see docs/delivery.md; scripts/lib-delivery.sh does both for the demos).
 
 The board never calls register_commitment, acknowledge, close, raise, or counter.
 Those stay in arthneura-core.

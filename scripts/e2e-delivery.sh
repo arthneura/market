@@ -105,6 +105,7 @@ CONSUMER_DID=$(python3 -c "print('b2'*32)")
 C1=$(python3 -c "print('11'*32)")
 C2=$(python3 -c "print('22'*32)")
 C3=$(python3 -c "print('33'*32)")
+C4=$(python3 -c "print('44'*32)")
 
 pubkey_of() {
   ARTHNEURA_ALLOW_LOCAL_DELIVERY=1 SIGNER="$1" "$BIN/announce" -id "$C1" -base-url "$PROVIDER_URL" 2>&1 >/dev/null \
@@ -116,7 +117,7 @@ if [ -z "$ALICE_PUB" ] || [ -z "$BOB_PUB" ]; then echo "could not read the dev p
 
 echo "== seed"
 PSQL -c "INSERT INTO agents (did, controller, raw_event, status) VALUES (decode('$PROVIDER_DID','hex'), '$ALICE_PUB', jsonb_build_object('block', 1), 'active')" || exit 1
-for id in $C1 $C2 $C3; do
+for id in $C1 $C2 $C3 $C4; do
   PSQL -c "INSERT INTO commitments (commitment_id, provider, consumer, merkle_root, total_chunks, expires_at, block, status, raw_event, metadata) VALUES (decode('$id','hex'), decode('$PROVIDER_DID','hex'), decode('$CONSUMER_DID','hex'), decode('$ROOT','hex'), $TOTAL, 100000, 1, 'acknowledged', jsonb_build_object('block', 1), 'csv.v1')" || exit 1
 done
 
@@ -190,6 +191,13 @@ json.dump({'url': d['url'], 'expires_at': d['expires_at'], 'signature': d['signa
 check "a legacy URL is also stored for the commitment that has a descriptor" 200 "$(post "$DEV/v1/commitments/$C1/deliver" "$WORK/c1-body.json")"
 check "a bad descriptor does not fall back to that legacy URL" 1 "$(pull "$C1")"
 check "  and still reports the descriptor problem" yes "$(said 'invalid delivery descriptor')"
+
+echo "== the helper the demo scripts use"
+check "the helper's built-in controller key is alice's" "$ALICE_PUB" "$(. scripts/lib-delivery.sh; echo "$PROVIDER_CONTROLLER")"
+check "the helper announces a descriptor" "delivery announced: $PROVIDER_URL" \
+  "$(. scripts/lib-delivery.sh; MARKET_URL="$DEV" DELIVER_URL="$PROVIDER_URL" announce_delivery "$C4")"
+check "the market serves what the helper announced" "$PROVIDER_URL" "$(curl -s "$DEV/v1/commitments/$C4" | jget delivery.descriptor.base_url)"
+check "pull works with the helper's settings" 0 "$(pull "$C4" ARTHNEURA_ALLOW_LOCAL_DELIVERY=1 PROVIDER_CONTROLLER="$ALICE_PUB")"
 
 echo
 if [ "$FAIL" = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; fi

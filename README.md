@@ -381,7 +381,7 @@ export ARTHNEURA_CORE="$HOME/arthneura-core"
 - `csv-fail`: bad email on row 1, refunded.
 - `csv-counter`: a good CSV, the buyer raises a bad hash on row 1, the seller proves the leaf.
 
-Agent keystores are kept in `~/agents/alice` and `~/agents/bob`. The scripts announce `DELIVER_URL`, which defaults to `http://127.0.0.1:8090`.
+Agent keystores are kept in `~/agents/alice` and `~/agents/bob`. The scripts announce a delivery descriptor for `DELIVER_URL` (default `http://127.0.0.1:8090`) through `scripts/lib-delivery.sh`. That address is local, so the market API must be started with `ARTHNEURA_ALLOW_LOCAL_DELIVERY=1` (development only).
 
 The dispute window, escrow, and proofs are covered in the `arthneura-core` repository, in `scripts/demo.md`.
 

@@ -53,3 +53,11 @@ jobs:
 
       - name: End-to-end delivery flow
         run: bash scripts/e2e-delivery.sh
+
+      - name: Demo scripts
+        run: |
+          for f in scripts/*.sh; do bash -n "$f" || exit 1; done
+          if grep -n -E 'announce -id .* -url|/deliver\b' scripts/market-*.sh; then
+            echo "These demo scripts still use the legacy delivery route."
+            exit 1
+          fi

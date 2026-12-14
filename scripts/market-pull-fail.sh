@@ -2,6 +2,7 @@
 set -euo pipefail
 DELIVER_URL="${DELIVER_URL:-http://127.0.0.1:8090}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/scripts/lib-delivery.sh"
 CORE="${ARTHNEURA_CORE:-$HOME/arthneura-core}"
 cd "$ROOT"
 curl -sf http://127.0.0.1:8080/health >/dev/null || { echo "ERROR api down"; exit 1; }
@@ -41,9 +42,7 @@ cd "$ROOT"
 go run ./cmd/provider &
 PROV_PID=$!
 sleep 2
-AN="$(SIGNER=alice go run ./cmd/announce -id "$CID" -url "$DELIVER_URL" -exp "$EXP")"
-SIG="$(echo "$AN" | python3 -c "import sys,json; print(json.load(sys.stdin)[\"signature\"])")"
-curl -sf -X POST "http://127.0.0.1:8080/v1/commitments/$CID/deliver" -H "Content-Type: application/json" -d "{\"url\":\"$DELIVER_URL\",\"expires_at\":$EXP,\"signature\":\"$SIG\"}" >/dev/null
+announce_delivery "$CID"
 set +e
 PULL_OUT="$(go run ./cmd/pull -offer "$OID" 2>&1)"
 PULL_OK=$?

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Shared helper for the demo scripts: announce a delivery descriptor.
+# Source it from a script:   . "$ROOT/scripts/lib-delivery.sh"
+#
+# The demos serve data from 127.0.0.1, which the market only accepts when it
+# runs with ARTHNEURA_ALLOW_LOCAL_DELIVERY=1 (development only; the market API
+# reads the flag when it starts). The flag is exported here for announce and
+# pull.
+
+LIB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+export ARTHNEURA_ALLOW_LOCAL_DELIVERY=1
+
+# Alice's public dev key. With it, pull checks the signature on the descriptor.
+export PROVIDER_CONTROLLER="${PROVIDER_CONTROLLER:-d43593c715fdd31c61141abd04a99fd6822c8558854ccde39a5684e7a56da27d}"
+
+# announce_delivery <commitment-id> [base-url]
+# Signs a descriptor as alice and posts it to the market. base-url defaults to
+# $DELIVER_URL, then http://127.0.0.1:8090. The market is $MARKET_URL, default
+# http://127.0.0.1:8080.
+announce_delivery() {
+  local cid="$1"
+  local base="${2:-${DELIVER_URL:-http://127.0.0.1:8090}}"
+  local market="${MARKET_URL:-http://127.0.0.1:8080}"
+  local body status out
+
+  body="$(cd "$LIB_ROOT" && SIGNER=alice go run ./cmd/announce -id "$cid" -base-url "$base" 2>/dev/null)" || {
+    echo "ERROR could not build the delivery announcement for $base"
+    return 1
+  }
+
+  out="$(mktemp)"
+  status="$(printf '%s' "$body" | curl -s -o "$out" -w '%{http_code}' -X POST \
+    "$market/v1/commitments/$cid/delivery" -H "Content-Type: application/json" -d @-)"
+  if [ "$status" != "200" ]; then
+    echo "ERROR the market refused the delivery announcement (HTTP $status): $(cat "$out")"
+    echo "Hint: for localhost demos start the market API with ARTHNEURA_ALLOW_LOCAL_DELIVERY=1"
+    rm -f "$out"
+    return 1
+  fi
+  rm -f "$out"
+  echo "delivery announced: $base"
+}

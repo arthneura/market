@@ -175,6 +175,10 @@ func mountOffers(mux *http.ServeMux, db *store.Store) {
 	})
 
 	mux.HandleFunc("POST /v1/offers/{id}/spec", func(w http.ResponseWriter, r *http.Request) {
+		if strictOffers() {
+			handleSpecSigned(w, r, db)
+			return
+		}
 		id, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("id")), 10, 64)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad id"})
@@ -285,6 +289,10 @@ func mountOffers(mux *http.ServeMux, db *store.Store) {
 	})
 
 	mux.HandleFunc("POST /v1/offers/{id}/commitment", func(w http.ResponseWriter, r *http.Request) {
+		if strictOffers() {
+			handleCommitmentChecked(w, r, db)
+			return
+		}
 		id, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("id")), 10, 64)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad id"})

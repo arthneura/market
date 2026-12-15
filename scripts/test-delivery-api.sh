@@ -31,5 +31,5 @@ for f in db/migrations/*.sql; do
 done
 
 export ARTHNEURA_TEST_DSN="postgres://arthneura@127.0.0.1:$PGPORT/arthneura_market?sslmode=disable"
-go test ./internal/api/ -run 'TestDelivery' -count=1 -v
+go test ./internal/api/ -run 'TestDelivery|TestStrictOffers' -count=1 -v
 exit $?

@@ -50,7 +50,7 @@ post_offer_spec() {
     echo "post_offer_spec needs OWNER_DID, the agent DID of the seller, in hex"
     return 1
   fi
-  (cd "$LIB_ROOT" && SIGNER="${SIGNER:-alice}" OFFER_ID="$1" MERKLE_ROOT="$2" TOTAL_CHUNKS="$3" \
+  (cd "$LIB_ROOT" && SIGNER="${SIGNER:-alice}" OWNER_DID="$OWNER_DID" OFFER_ID="$1" MERKLE_ROOT="$2" TOTAL_CHUNKS="$3" \
     MARKET_URL="${MARKET_URL:-http://127.0.0.1:8080}" go run ./cmd/spec-me >/dev/null)
 }
 

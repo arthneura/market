@@ -80,7 +80,7 @@ echo "== build"
 rm -rf "$WORK"
 mkdir -p "$WORK/bin"
 BIN="$WORK/bin"
-for c in api provider announce pull; do
+for c in api provider announce pull spec-me commit-me offer-sign; do
   go build -o "$BIN/$c" "./cmd/$c" || { echo "build failed: $c"; exit 1; }
 done
 
@@ -198,6 +198,48 @@ check "the helper announces a descriptor" "delivery announced: $PROVIDER_URL" \
   "$(. scripts/lib-delivery.sh; MARKET_URL="$DEV" DELIVER_URL="$PROVIDER_URL" announce_delivery "$C4")"
 check "the market serves what the helper announced" "$PROVIDER_URL" "$(curl -s "$DEV/v1/commitments/$C4" | jget delivery.descriptor.base_url)"
 check "pull works with the helper's settings" 0 "$(pull "$C4" ARTHNEURA_ALLOW_LOCAL_DELIVERY=1 PROVIDER_CONTROLLER="$ALICE_PUB")"
+
+echo "== offers: signed spec and chain-checked commitment"
+OEXP=$(( $(date +%s) + 3600 ))
+sign() { local who="$1"; shift; SIGNER="$who" "$BIN/offer-sign" "$@" | jget signature; }
+
+PSQL -c "INSERT INTO agents (did, controller, raw_event, status) VALUES (decode('$CONSUMER_DID','hex'), '$BOB_PUB', jsonb_build_object('block', 1), 'active')" || exit 1
+STRANGER_DID=$(python3 -c "print('77'*32)")
+C5=$(python3 -c "print('55'*32)")
+PSQL -c "INSERT INTO commitments (commitment_id, provider, consumer, merkle_root, total_chunks, expires_at, block, status, raw_event, metadata) VALUES (decode('$C5','hex'), decode('$PROVIDER_DID','hex'), decode('$STRANGER_DID','hex'), decode('$ROOT','hex'), $TOTAL, 100000, 1, 'acknowledged', jsonb_build_object('block', 1), 'csv.v1')" || exit 1
+
+LSIG=$(sign alice -action listing -did "$PROVIDER_DID" -title "e2e offers" -schema csv.v1 -price 1000 -exp "$OEXP")
+printf '%s' "{\"seller_did\":\"$PROVIDER_DID\",\"title\":\"e2e offers\",\"schema\":\"csv.v1\",\"price\":1000,\"expires_at\":$OEXP,\"signature\":\"$LSIG\"}" > "$WORK/listing.json"
+post "$DEV/v1/listings" "$WORK/listing.json" >/dev/null
+LID=$(jget id < "$WORK/body.json")
+OSIG=$(sign bob -action create -id "$LID" -did "$CONSUMER_DID" -price 1000 -exp "$OEXP")
+printf '%s' "{\"listing_id\":$LID,\"from_did\":\"$CONSUMER_DID\",\"to_did\":\"$PROVIDER_DID\",\"price\":1000,\"expires_at\":$OEXP,\"signature\":\"$OSIG\"}" > "$WORK/offer.json"
+post "$DEV/v1/offers" "$WORK/offer.json" >/dev/null
+OID=$(jget id < "$WORK/body.json")
+ASIG=$(sign alice -action accept -id "$OID" -did "$PROVIDER_DID" -price 1000 -exp "$OEXP")
+printf '%s' "{\"did\":\"$PROVIDER_DID\",\"price\":1000,\"expires_at\":$OEXP,\"signature\":\"$ASIG\"}" > "$WORK/accept.json"
+check "the seller accepts the offer" 200 "$(post "$DEV/v1/offers/$OID/accept" "$WORK/accept.json")"
+
+printf '%s' "{\"merkle_root\":\"$ROOT\",\"total_chunks\":$TOTAL,\"expires_in_blocks\":1000}" > "$WORK/unsigned-spec.json"
+check "an unsigned spec is refused" 400 "$(post "$DEV/v1/offers/$OID/spec" "$WORK/unsigned-spec.json")"
+
+spec_rc() {
+  env OWNER_DID="$PROVIDER_DID" SIGNER="$1" OFFER_ID="$OID" MERKLE_ROOT="$ROOT" TOTAL_CHUNKS="$TOTAL" MARKET_URL="$DEV" "$BIN/spec-me" >"$WORK/spec.out" 2>&1
+  echo $?
+}
+check "spec-me signed with the consumer's key is refused" 1 "$(spec_rc bob)"
+check "spec-me signed with the seller's key is accepted" 0 "$(spec_rc alice)"
+check "the stamp says the commitment is not linked yet" "commitment not linked" "$(curl -s "$DEV/v1/offers/$OID/stamp" | jget reason)"
+
+commit_rc() {
+  env OFFER_ID="$OID" COMMITMENT_ID="$1" MARKET_URL="$DEV" "$BIN/commit-me" >"$WORK/commit.out" 2>&1
+  echo $?
+}
+check "commit-me refuses a commitment between other parties" 1 "$(commit_rc "$C5")"
+check "commit-me links the real commitment" 0 "$(commit_rc "$C1")"
+check "the stamp is ready" True "$(curl -s "$DEV/v1/offers/$OID/stamp" | jget ready)"
+check "linking the same commitment again is fine" 0 "$(commit_rc "$C1")"
+check "linking a different commitment is refused" 1 "$(commit_rc "$C2")"
 
 echo
 if [ "$FAIL" = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; fi

@@ -61,3 +61,10 @@ jobs:
             echo "These demo scripts still use the legacy delivery route."
             exit 1
           fi
+
+      - name: Demo scripts use the signed offer helpers
+        run: |
+          if grep -n -E '/v1/offers/\$OID/(spec|commitment)"' scripts/market-*.sh; then
+            echo "These demo scripts call /spec or /commitment directly; use post_offer_spec and link_offer_commitment."
+            exit 1
+          fi

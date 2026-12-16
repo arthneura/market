@@ -9,35 +9,69 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
+
+const (
+	// A market with strict offers links a commitment only after its indexer has
+	// seen it on the chain, and says so with 409 and retry:true.
+	commitAttempts = 10
+	commitWait     = 3 * time.Second
+)
+
+// isRetry reports whether a 409 body tells the caller to try again.
+func isRetry(body []byte) bool {
+	var v struct {
+		Retry bool `json:"retry"`
+	}
+	return json.Unmarshal(body, &v) == nil && v.Retry
+}
+
+// postCommitment posts payload, retrying while the market answers 409 with
+// retry:true, up to attempts tries in total.
+func postCommitment(hc *http.Client, url string, payload []byte, attempts int, wait time.Duration, onRetry func(attempt int)) (int, []byte, error) {
+	for i := 1; ; i++ {
+		resp, err := hc.Post(url, "application/json", bytes.NewReader(payload))
+		if err != nil {
+			return 0, nil, err
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusConflict && isRetry(body) && i < attempts {
+			if onRetry != nil {
+				onRetry(i)
+			}
+			time.Sleep(wait)
+			continue
+		}
+		return resp.StatusCode, body, nil
+	}
+}
 
 func main() {
 	log.SetFlags(0)
-	offerID := os.Getenv("OFFER_ID")
-	cid := os.Getenv("COMMITMENT_ID")
+	offerID := strings.TrimSpace(os.Getenv("OFFER_ID"))
+	cid := strings.TrimPrefix(strings.TrimSpace(os.Getenv("COMMITMENT_ID")), "0x")
 	if offerID == "" || cid == "" {
 		log.Fatal("OFFER_ID and COMMITMENT_ID required")
 	}
 
-	u := os.Getenv("MARKET_URL")
+	u := strings.TrimRight(os.Getenv("MARKET_URL"), "/")
 	if u == "" {
 		u = "https://api.arthneura.com"
 	}
-	u = strings.TrimRight(u, "/")
 
-	payload, _ := json.Marshal(map[string]any{
-		"commitment_id": cid,
+	payload, _ := json.Marshal(map[string]any{"commitment_id": cid})
+	hc := &http.Client{Timeout: 15 * time.Second}
+	status, body, err := postCommitment(hc, u+"/v1/offers/"+offerID+"/commitment", payload, commitAttempts, commitWait, func(i int) {
+		fmt.Fprintf(os.Stderr, "the market has not indexed the commitment yet; trying again (%d/%d)\n", i, commitAttempts)
 	})
-
-	resp, err := http.Post(u+"/v1/offers/"+offerID+"/commitment", "application/json", bytes.NewReader(payload))
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
 	fmt.Print(string(body))
-	if resp.StatusCode != 200 {
-		log.Fatalf("commit failed: %d", resp.StatusCode)
+	if status != http.StatusOK {
+		log.Fatalf("commit failed: %d", status)
 	}
 	fmt.Println("COMMIT done")
 }

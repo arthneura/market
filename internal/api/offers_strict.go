@@ -23,10 +23,9 @@ import (
 //   - /commitment links only a commitment the indexer has seen on the chain,
 //     between the offer's parties and matching its spec.
 //
-// ARTHNEURA_STRICT_OFFERS=1 turns it on. It is off by default until the
-// clients that call these routes (spec-me, commit-me, the demo scripts) sign
-// and retry.
-func strictOffers() bool { return os.Getenv("ARTHNEURA_STRICT_OFFERS") == "1" }
+// It is on by default. ARTHNEURA_STRICT_OFFERS=0 switches back to the old
+// unsigned routes, for clients that have not been updated yet.
+func strictOffers() bool { return os.Getenv("ARTHNEURA_STRICT_OFFERS") != "0" }
 
 const (
 	maxSpecBody       = 4 << 10

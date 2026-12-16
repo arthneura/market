@@ -60,7 +60,7 @@ func newOfferFixture(t *testing.T, strict bool) *offerFixture {
 	if strict {
 		t.Setenv("ARTHNEURA_STRICT_OFFERS", "1")
 	} else {
-		t.Setenv("ARTHNEURA_STRICT_OFFERS", "")
+		t.Setenv("ARTHNEURA_STRICT_OFFERS", "0")
 	}
 	db := testDB(t)
 	f := &offerFixture{t: t, db: db}
@@ -316,9 +316,9 @@ func TestStrictOffersCommitmentRejectsBadInput(t *testing.T) {
 
 // --- the flag ---
 
-// While the flag is off, the old unsigned routes keep working, so the existing
-// clients are not broken by this change.
-func TestStrictOffersOffByDefaultKeepsTheOldRoutes(t *testing.T) {
+// With ARTHNEURA_STRICT_OFFERS=0 the old unsigned routes still work, for
+// clients that have not been updated.
+func TestStrictOffersTurnedOffKeepsTheOldRoutes(t *testing.T) {
 	f := newOfferFixture(t, false)
 	id := f.offer(true)
 	status, resp := f.post(specPath(id), map[string]any{

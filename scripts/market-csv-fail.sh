@@ -45,8 +45,8 @@ CID="$(echo "$REG" | sed -n "s/^COMMITMENT_ID=0x//p" | tail -n 1)"
 ROOTHEX="$(echo "$REG" | sed -n "s/^MERKLE_ROOT=0x//p" | tail -n 1)"
 CHUNKS="$(echo "$REG" | sed -n "s/^TOTAL_CHUNKS=//p" | tail -n 1)"
 cd "$ROOT"
-curl -sf -X POST "http://127.0.0.1:8080/v1/offers/$OID/spec" -H "Content-Type: application/json" -d "{\"merkle_root\":\"$ROOTHEX\",\"total_chunks\":$CHUNKS,\"expires_in_blocks\":1000}" >/dev/null
-curl -sf -X POST "http://127.0.0.1:8080/v1/offers/$OID/commitment" -H "Content-Type: application/json" -d "{\"commitment_id\":\"$CID\"}" >/dev/null
+OWNER_DID="$PROVIDER_DID" post_offer_spec "$OID" "$ROOTHEX" "$CHUNKS"
+link_offer_commitment "$OID" "$CID"
 cd "$CORE"
 ACTION=acknowledge SIGNER=bob COMMITMENT_ID="0x$CID" CONSUMER_DID="0x$CONSUMER_DID" cargo run -q -p offchain-vector-db
 cd "$ROOT"

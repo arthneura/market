@@ -30,12 +30,12 @@ for PAIR in "alice:$PROVIDER_DID" "bob:$CONSUMER_DID"; do
   curl -sf -X POST "http://127.0.0.1:8080/v1/offers/$OID/accept" -H "Content-Type: application/json" -d "{\"did\":\"$DID\",\"price\":1000,\"expires_at\":$EXP,\"signature\":\"$SIG\"}" >/dev/null
 done
 ROOTHEX="be373c8f3e5339301844a332bbe22f095d937fcd3753033ddbdce75f830b371e"
-curl -sf -X POST "http://127.0.0.1:8080/v1/offers/$OID/spec" -H "Content-Type: application/json" -d "{\"merkle_root\":\"$ROOTHEX\",\"total_chunks\":1,\"expires_in_blocks\":1000}" >/dev/null
+OWNER_DID="$PROVIDER_DID" post_offer_spec "$OID" "$ROOTHEX" "1"
 cd "$CORE"
 REG="$(ACTION=register SIGNER=alice PROVIDER_DID="0x$PROVIDER_DID" CONSUMER_DID="0x$CONSUMER_DID" PRICE=1000 PAYLOAD="hello arthneura" cargo run -q -p offchain-vector-db)"
 CID="$(echo "$REG" | sed -n "s/^COMMITMENT_ID=0x//p" | tail -n 1)"
 cd "$ROOT"
-curl -sf -X POST "http://127.0.0.1:8080/v1/offers/$OID/commitment" -H "Content-Type: application/json" -d "{\"commitment_id\":\"$CID\"}" >/dev/null
+link_offer_commitment "$OID" "$CID"
 sleep 4
 cd "$CORE"
 ACTION=acknowledge SIGNER=bob COMMITMENT_ID="0x$CID" CONSUMER_DID="0x$CONSUMER_DID" cargo run -q -p offchain-vector-db

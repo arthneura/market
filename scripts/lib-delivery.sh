@@ -41,3 +41,23 @@ announce_delivery() {
   rm -f "$out"
   echo "delivery announced: $base"
 }
+
+# post_offer_spec <offer-id> <merkle-root-hex> <total-chunks>
+# Sets the delivery spec of an offer, signed as alice (the seller). The seller's
+# agent DID must be in OWNER_DID.
+post_offer_spec() {
+  if [ -z "${OWNER_DID:-}" ]; then
+    echo "post_offer_spec needs OWNER_DID, the agent DID of the seller, in hex"
+    return 1
+  fi
+  (cd "$LIB_ROOT" && SIGNER="${SIGNER:-alice}" OFFER_ID="$1" MERKLE_ROOT="$2" TOTAL_CHUNKS="$3" \
+    MARKET_URL="${MARKET_URL:-http://127.0.0.1:8080}" go run ./cmd/spec-me >/dev/null)
+}
+
+# link_offer_commitment <offer-id> <commitment-id>
+# Links an on-chain commitment to an offer. The market only accepts it once its
+# indexer has seen the commitment, so commit-me retries for a while.
+link_offer_commitment() {
+  (cd "$LIB_ROOT" && OFFER_ID="$1" COMMITMENT_ID="$2" \
+    MARKET_URL="${MARKET_URL:-http://127.0.0.1:8080}" go run ./cmd/commit-me >/dev/null)
+}

@@ -159,12 +159,11 @@ SIGNER=alice go run ./cmd/offer-sign \
 
 ### Spec and stamp
 
-Once an offer is accepted, attach the Merkle spec:
+Once an offer is accepted, the seller attaches the Merkle spec. The request is signed with the seller's controller key, so use `spec-me`, which builds and signs it (the rules are in [`docs/offers.md`](docs/offers.md)):
 
 ```bash
-curl -s -X POST http://127.0.0.1:8080/v1/offers/3/spec \
-  -H 'Content-Type: application/json' \
-  -d '{"merkle_root":"<hex>","total_chunks":3,"expires_in_blocks":1000}'
+OWNER_DIR=~/agents/alice OFFER_ID=3 MERKLE_ROOT=<hex> TOTAL_CHUNKS=3 \
+  MARKET_URL=http://127.0.0.1:8080 go run ./cmd/spec-me
 ```
 
 Then read the stamp:
@@ -208,10 +207,10 @@ Ready does not mean pay. It means the chain commitment matches what the two side
 The board never calls `register_commitment`. The seller does, on the chain, using the core clients and the arguments from the stamp.
 
 1. Both sides accept the offer.
-2. Attach the spec with `POST /v1/offers/{id}/spec`.
+2. The seller attaches the spec with `POST /v1/offers/{id}/spec`, signed with the seller's controller key (`cmd/spec-me`). The first spec wins.
 3. Read `GET /v1/offers/{id}/stamp`. It returns the `register_commitment` arguments with `ready: false`.
 4. The seller submits `register_commitment` on the chain with exactly those arguments. The `metadata` argument is the schema id.
-5. The indexer picks up the commitment. It also tries to link it to the offer when the DIDs match. Otherwise link it by hand:
+5. The indexer picks up the commitment. It also tries to link it to the offer when the DIDs match. Otherwise link it by hand. The market accepts the link only after its indexer has seen the commitment on the chain, between the offer's parties; until then it answers `409` with `retry: true`, and `cmd/commit-me` retries for you:
 
 ```bash
 curl -s -X POST http://127.0.0.1:8080/v1/offers/3/commitment \

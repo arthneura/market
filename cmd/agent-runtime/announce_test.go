@@ -25,3 +25,9 @@ func TestAnnounceDue(t *testing.T) {
 		})
 	}
 }
+
+func TestPullReady(t *testing.T) {
+	if !pullReady(true, "") || !pullReady(false, "http://127.0.0.1:8090") || pullReady(false, " ") {
+		t.Fatal("pullReady is wrong")
+	}
+}

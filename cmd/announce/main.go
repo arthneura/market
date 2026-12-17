@@ -28,6 +28,7 @@ func main() {
 	if *id == "" {
 		log.Fatal("-id required")
 	}
+	log.Print("warning: the single-URL format is deprecated; use -base-url (docs/delivery.md)")
 	if err := announce.ValidateURL(*url); err != nil {
 		log.Fatal(err)
 	}

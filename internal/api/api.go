@@ -4,7 +4,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -71,6 +73,9 @@ func NewMux(db *store.Store) *http.ServeMux {
 		writeJSON(w, http.StatusOK, item)
 	})
 	mux.HandleFunc("POST /v1/commitments/{id}/deliver", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Deprecation", "@1797465600")
+		w.Header().Set("Link", `</v1/commitments/`+url.PathEscape(r.PathValue("id"))+`/delivery>; rel="successor-version"`)
+		log.Print("deprecated: POST /v1/commitments/{id}/deliver called; use /delivery")
 		idHex := strings.TrimSpace(r.PathValue("id"))
 		id, err := hex.DecodeString(idHex)
 		if err != nil || len(id) != 32 {

@@ -120,6 +120,8 @@ The API reads the flag once, when it starts.
 | `MARKET_URL` | pull, provider | The market API. |
 | `EVIDENCE_DIR` | pull | Where fetched chunks are written. |
 
-## The older single-URL route
+## The older single-URL route (deprecated)
 
-`POST /v1/commitments/{id}/deliver` with `url`, `expires_at` and a v1 signature (`go run ./cmd/announce -id <id>`) still works, and `pull` uses the stored `deliver_url` when there is no descriptor. It is kept only for local demos and will be removed.
+`POST /v1/commitments/{id}/deliver` with `url`, `expires_at` and a v1 signature (`go run ./cmd/announce -id <id>`) still works, and `pull` uses the stored `deliver_url` when there is no descriptor. It is kept only for local demos and will be removed. Responses carry a `Deprecation` header.
+
+To migrate, add `-base-url` to `cmd/announce` and post the output to `/delivery`.

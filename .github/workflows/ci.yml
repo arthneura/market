@@ -57,7 +57,7 @@ jobs:
       - name: Demo scripts
         run: |
           for f in scripts/*.sh; do bash -n "$f" || exit 1; done
-          if grep -n -E 'announce -id .* -url|/deliver\b' scripts/market-*.sh; then
+          if grep -n -E 'announce -id .* -url|/deliver\b' $(ls scripts/*.sh | grep -v e2e-delivery.sh); then
             echo "These demo scripts still use the legacy delivery route."
             exit 1
           fi

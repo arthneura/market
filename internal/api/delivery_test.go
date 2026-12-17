@@ -349,3 +349,17 @@ func TestDeliveryRejectsAnOversizedBody(t *testing.T) {
 	status, resp := f.postRaw(t, hex.EncodeToString(f.id[:]), []byte(raw))
 	mustStatus(t, status, http.StatusRequestEntityTooLarge, resp)
 }
+
+func TestDeliveryLegacyRouteIsDeprecated(t *testing.T) {
+	f := newDeliveryFixture(t)
+	for route, want := range map[string]bool{"deliver": true, "delivery": false} {
+		resp, err := http.Post(f.srv.URL+"/v1/commitments/"+hex.EncodeToString(f.id[:])+"/"+route, "application/json", bytes.NewReader([]byte("{}")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("Deprecation") != ""; got != want {
+			t.Fatalf("%s: Deprecation header present = %v, want %v", route, got, want)
+		}
+	}
+}

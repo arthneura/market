@@ -152,6 +152,9 @@ func main() {
 	}
 	base := src.base
 	dataClient := client
+	if src.legacy {
+		log.Print("warning: using the deprecated deliver_url; ask the provider to announce a delivery descriptor")
+	}
 	if !src.legacy {
 		dataClient = newGuardedClient(timeout, allowLocal)
 		if !src.verified {

@@ -109,7 +109,7 @@ func runOnce() error {
 			log.Printf("[INFO] AUTO-SPEC offer=%d", o.ID)
 			merkle := "9142ff269362d78a4ed27fae5a2a0a28bc9f9f278508139f45ccad8bb0ef326f"
 			retry(func() error {
-				return runBin("spec-me", "OFFER_ID="+fmt.Sprint(o.ID), "MERKLE_ROOT="+merkle, "TOTAL_CHUNKS=1", "MARKET_URL="+market)
+				return runBin("spec-me", "OWNER_DIR="+dir, "OFFER_ID="+fmt.Sprint(o.ID), "MERKLE_ROOT="+merkle, "TOTAL_CHUNKS=1", "MARKET_URL="+market)
 			})
 			continue
 		}
@@ -130,7 +130,7 @@ func runOnce() error {
 			log.Printf("[INFO] AUTO-SPEC offer=%d", o.ID)
 			merkle := "9142ff269362d78a4ed27fae5a2a0a28bc9f9f278508139f45ccad8bb0ef326f"
 			retry(func() error {
-				return runBin("spec-me", "OFFER_ID="+fmt.Sprint(o.ID), "MERKLE_ROOT="+merkle, "TOTAL_CHUNKS=1", "MARKET_URL="+market)
+				return runBin("spec-me", "OWNER_DIR="+dir, "OFFER_ID="+fmt.Sprint(o.ID), "MERKLE_ROOT="+merkle, "TOTAL_CHUNKS=1", "MARKET_URL="+market)
 			})
 			continue
 		}
@@ -192,34 +192,28 @@ func runOnce() error {
 				}
 			}
 		}
-		// AUTO-ANNOUNCE for seller when commitment exists but no deliver_url yet
+		// AUTO-ANNOUNCE for the seller: publish a signed delivery descriptor once the
+		// commitment exists, and publish it again shortly before it expires.
 		if local == prov && st.CommitmentID != "" && st.CommitmentID != "null" {
 			cid := strings.TrimPrefix(st.CommitmentID, "0x")
 			cOut, err := exec.Command("curl", "-s", market+"/v1/commitments/"+cid).Output()
 			if err == nil {
 				var c struct {
-					DeliverURL string `json:"deliver_url"`
+					Delivery *struct {
+						Descriptor struct {
+							ExpiresAt int64 `json:"expires_at"`
+						} `json:"descriptor"`
+					} `json:"delivery"`
 				}
-				if json.Unmarshal(cOut, &c) == nil && strings.TrimSpace(c.DeliverURL) == "" {
-					log.Printf("[INFO] AUTO-ANNOUNCE offer=%d commitment=%s", o.ID, cid)
-					retry(func() error {
-						bin := filepath.Join(os.Getenv("HOME"), ".arthneura", "bin", "announce")
-						cmd := exec.Command(bin, "-id", cid)
-						cmd.Env = append(os.Environ(), "ANNOUNCE_SEED="+strings.TrimSpace(string(mustRead(filepath.Join(dir, "controller.seed")))))
-						out, err := cmd.CombinedOutput()
-						if err != nil {
-							log.Printf("[INFO] announce: %s", strings.TrimSpace(string(out)))
-							return err
-						}
-						// POST the signed announce to market
-						postCmd := exec.Command("curl", "-s", "-X", "POST",
-							market+"/v1/commitments/"+cid+"/deliver",
-							"-H", "Content-Type: application/json",
-							"-d", strings.TrimSpace(string(out)))
-						postOut, postErr := postCmd.CombinedOutput()
-						log.Printf("[INFO] announce POST: %s", strings.TrimSpace(string(postOut)))
-						return postErr
-					})
+				if json.Unmarshal(cOut, &c) == nil {
+					var exp int64
+					if c.Delivery != nil {
+						exp = c.Delivery.Descriptor.ExpiresAt
+					}
+					if announceDue(c.Delivery != nil, exp, time.Now().Unix()) {
+						log.Printf("[INFO] AUTO-ANNOUNCE offer=%d commitment=%s", o.ID, cid)
+						retry(func() error { return announceDelivery(market, cid, dir) })
+					}
 				}
 			}
 		}

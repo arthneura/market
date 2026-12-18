@@ -157,10 +157,9 @@ func runOnce() error {
 			cOut, err := exec.Command("curl", "-s", market+"/v1/commitments/"+cid).Output()
 			if err == nil {
 				var c struct {
-					DeliverURL string    `json:"deliver_url"`
-					Delivery   *struct{} `json:"delivery"`
+					Delivery *struct{} `json:"delivery"`
 				}
-				if json.Unmarshal(cOut, &c) == nil && pullReady(c.Delivery != nil, c.DeliverURL) {
+				if json.Unmarshal(cOut, &c) == nil && c.Delivery != nil {
 					log.Printf("[INFO] AUTO-PULL offer=%d commitment=%s", o.ID, cid)
 					pullErr := false
 					retry(func() error {

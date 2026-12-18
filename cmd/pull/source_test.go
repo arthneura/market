@@ -59,21 +59,21 @@ func announcedFor(t *testing.T, d delivery.Descriptor) (*announced, [32]byte) {
 	return &announced{Descriptor: raw, Signature: hex.EncodeToString(sig[:])}, pub
 }
 
-func TestPickSourceUsesTheDescriptorOverTheLegacyURL(t *testing.T) {
+func TestPickSourceUsesTheDescriptor(t *testing.T) {
 	a, _ := announcedFor(t, pickDescriptor())
-	c := commitment{Delivery: a, DeliverURL: "http://legacy.example.com:8090"}
-	src, err := pickSource(c, pickID, nil, pickOpts(), false)
+	c := commitment{Delivery: a}
+	src, err := pickSource(c, pickID, nil, pickOpts())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if src.base != "https://provider.example.com:8443" || src.legacy || src.verified {
+	if src.base != "https://provider.example.com:8443" || src.verified {
 		t.Fatalf("unexpected source: %+v", src)
 	}
 }
 
 func TestPickSourceVerifiesTheSignatureWhenAControllerIsGiven(t *testing.T) {
 	a, pub := announcedFor(t, pickDescriptor())
-	src, err := pickSource(commitment{Delivery: a}, pickID, &pub, pickOpts(), false)
+	src, err := pickSource(commitment{Delivery: a}, pickID, &pub, pickOpts())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestPickSourceRejectsTheWrongController(t *testing.T) {
 	a, _ := announcedFor(t, pickDescriptor())
 	var other [32]byte
 	other[0] = 1
-	if _, err := pickSource(commitment{Delivery: a}, pickID, &other, pickOpts(), false); err == nil {
+	if _, err := pickSource(commitment{Delivery: a}, pickID, &other, pickOpts()); err == nil {
 		t.Fatal("a signature checked against the wrong key must be refused")
 	}
 }
@@ -97,7 +97,7 @@ func TestPickSourceRejectsATamperedDescriptor(t *testing.T) {
 	evil.BaseURL = "https://evil.example.com"
 	raw, _ := json.Marshal(evil)
 	a.Descriptor = raw // signature still belongs to the original descriptor
-	if _, err := pickSource(commitment{Delivery: a}, pickID, &pub, pickOpts(), false); err == nil {
+	if _, err := pickSource(commitment{Delivery: a}, pickID, &pub, pickOpts()); err == nil {
 		t.Fatal("a descriptor that does not match its signature must be refused")
 	}
 }
@@ -105,7 +105,7 @@ func TestPickSourceRejectsATamperedDescriptor(t *testing.T) {
 func TestPickSourceRejectsAnAnnouncementForAnotherCommitment(t *testing.T) {
 	a, pub := announcedFor(t, pickDescriptor())
 	other := strings.Repeat("ab", 32)
-	if _, err := pickSource(commitment{Delivery: a}, other, &pub, pickOpts(), false); err == nil {
+	if _, err := pickSource(commitment{Delivery: a}, other, &pub, pickOpts()); err == nil {
 		t.Fatal("a signature made for another commitment must be refused")
 	}
 }
@@ -115,8 +115,8 @@ func TestPickSourceDoesNotFallBackFromABadDescriptor(t *testing.T) {
 	bad := pickDescriptor()
 	bad.BaseURL = "https://127.0.0.1:8443"
 	a, _ := announcedFor(t, bad)
-	c := commitment{Delivery: a, DeliverURL: "http://legacy.example.com:8090"}
-	if _, err := pickSource(c, pickID, nil, pickOpts(), false); err == nil {
+	c := commitment{Delivery: a}
+	if _, err := pickSource(c, pickID, nil, pickOpts()); err == nil {
 		t.Fatal("a local descriptor must be refused, not replaced by the legacy URL")
 	}
 }
@@ -125,7 +125,7 @@ func TestPickSourceRejectsAnExpiredDescriptor(t *testing.T) {
 	old := pickDescriptor()
 	old.ExpiresAt = pickNow.Unix() - 10
 	a, _ := announcedFor(t, old)
-	if _, err := pickSource(commitment{Delivery: a}, pickID, nil, pickOpts(), false); err == nil {
+	if _, err := pickSource(commitment{Delivery: a}, pickID, nil, pickOpts()); err == nil {
 		t.Fatal("an expired descriptor must be refused")
 	}
 }
@@ -140,11 +140,11 @@ func TestPickSourceDevFlagAllowsALocalDescriptor(t *testing.T) {
 	}
 	a, _ := announcedFor(t, local)
 	c := commitment{Delivery: a}
-	if _, err := pickSource(c, pickID, nil, pickOpts(), false); err == nil {
+	if _, err := pickSource(c, pickID, nil, pickOpts()); err == nil {
 		t.Fatal("a local descriptor must be refused without the dev flag")
 	}
 	dev := delivery.Options{Now: pickNow, AllowLocal: true}
-	src, err := pickSource(c, pickID, nil, dev, false)
+	src, err := pickSource(c, pickID, nil, dev)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,24 +153,8 @@ func TestPickSourceDevFlagAllowsALocalDescriptor(t *testing.T) {
 	}
 }
 
-func TestPickSourceFallsBackToTheLegacyURLWhenThereIsNoDescriptor(t *testing.T) {
-	src, err := pickSource(commitment{DeliverURL: "http://127.0.0.1:8090/"}, pickID, nil, pickOpts(), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !src.legacy || src.base != "http://127.0.0.1:8090" {
-		t.Fatalf("unexpected source: %+v", src)
-	}
-}
-
-func TestPickSourceCanRefuseTheLegacyURL(t *testing.T) {
-	if _, err := pickSource(commitment{DeliverURL: "http://127.0.0.1:8090"}, pickID, nil, pickOpts(), true); err == nil {
-		t.Fatal("PULL_REQUIRE_DESCRIPTOR must refuse the legacy URL")
-	}
-}
-
 func TestPickSourceNothingAnnounced(t *testing.T) {
-	if _, err := pickSource(commitment{}, pickID, nil, pickOpts(), false); err == nil {
+	if _, err := pickSource(commitment{}, pickID, nil, pickOpts()); err == nil {
 		t.Fatal("a commitment with no announcement must be an error")
 	}
 }
@@ -183,7 +167,7 @@ func TestPickSourceRejectsAMalformedAnnouncement(t *testing.T) {
 	}
 	for name, a := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := pickSource(commitment{Delivery: a}, pickID, nil, pickOpts(), false); err == nil {
+			if _, err := pickSource(commitment{Delivery: a}, pickID, nil, pickOpts()); err == nil {
 				t.Fatal("expected an error")
 			}
 		})
@@ -193,7 +177,7 @@ func TestPickSourceRejectsAMalformedAnnouncement(t *testing.T) {
 func TestPickSourceRejectsABadSignatureEncoding(t *testing.T) {
 	a, pub := announcedFor(t, pickDescriptor())
 	a.Signature = "abcd"
-	if _, err := pickSource(commitment{Delivery: a}, pickID, &pub, pickOpts(), false); err == nil {
+	if _, err := pickSource(commitment{Delivery: a}, pickID, &pub, pickOpts()); err == nil {
 		t.Fatal("a short signature must be refused")
 	}
 }

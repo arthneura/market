@@ -240,7 +240,7 @@ For an offer with no linked commitment, `/next` returns `ready: false` with a re
 
 ### Delivery
 
-After a commitment exists, the provider announces where the bytes can be fetched. The current format is a signed **delivery descriptor** (`POST /v1/commitments/{id}/delivery`); the older single-URL route is deprecated and will be removed. The full flow, the rules and what is and is not verified are in [`docs/delivery.md`](docs/delivery.md).
+After a commitment exists, the provider announces where the bytes can be fetched. The current format is a signed **delivery descriptor** (`POST /v1/commitments/{id}/delivery`); the older single-URL route (`/deliver`, `deliver_url`) has been removed. The full flow, the rules and what is and is not verified are in [`docs/delivery.md`](docs/delivery.md).
 
 For a local demo (start the API with `ARTHNEURA_ALLOW_LOCAL_DELIVERY=1` too):
 
@@ -249,7 +249,7 @@ ARTHNEURA_ALLOW_LOCAL_DELIVERY=1 SIGNER=alice go run ./cmd/announce -id COMMITME
   | curl -s -X POST http://127.0.0.1:8080/v1/commitments/COMMITMENT_ID/delivery -H 'Content-Type: application/json' -d @-
 ```
 
-`POST /v1/commitments/{id}/deliver` is deprecated. See [`docs/delivery.md`](docs/delivery.md).
+The old `POST /v1/commitments/{id}/deliver` route no longer exists; see [`docs/delivery.md`](docs/delivery.md).
 
 For a local demo, serve the payload and pull it:
 

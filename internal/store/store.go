@@ -31,7 +31,6 @@ type Commitment struct {
 	ExpiresAt    int64     `json:"expires_at"`
 	Block        int64     `json:"block"`
 	Status       string    `json:"status"`
-	DeliverURL   string    `json:"deliver_url,omitempty"`
 	Metadata     string    `json:"metadata,omitempty"`
 	Delivery     *Delivery `json:"delivery,omitempty"`
 }
@@ -144,19 +143,11 @@ func (s *Store) SetCommitmentStatus(ctx context.Context, id []byte, status strin
 	return err
 }
 
-func (s *Store) SetDeliverURL(ctx context.Context, id []byte, url string) error {
-	_, err := s.pool.Exec(ctx, `
-        UPDATE commitments SET deliver_url = $2, updated_at = now()
-        WHERE commitment_id = $1
-    `, id, url)
-	return err
-}
-
 func (s *Store) ListCommitments(ctx context.Context) ([]Commitment, error) {
 	rows, err := s.pool.Query(ctx, `
         SELECT commitment_id, provider, consumer, merkle_root,
                COALESCE(total_chunks,0), COALESCE(expires_at,0), COALESCE(block,0),
-               COALESCE(status, 'registered'), COALESCE(deliver_url, ''), COALESCE(metadata, ''),
+               COALESCE(status, 'registered'), COALESCE(metadata, ''),
                delivery_descriptor, delivery_signature
         FROM commitments
         ORDER BY updated_at DESC
@@ -184,7 +175,7 @@ func (s *Store) GetCommitment(ctx context.Context, idHex string) (Commitment, er
 	row := s.pool.QueryRow(ctx, `
         SELECT commitment_id, provider, consumer, merkle_root,
                COALESCE(total_chunks,0), COALESCE(expires_at,0), COALESCE(block,0),
-               COALESCE(status, 'registered'), COALESCE(deliver_url, ''), COALESCE(metadata, ''),
+               COALESCE(status, 'registered'), COALESCE(metadata, ''),
                delivery_descriptor, delivery_signature
         FROM commitments
         WHERE commitment_id = $1
@@ -220,9 +211,9 @@ func scanAgent(row scanner) (Agent, error) {
 func scanCommitment(row scanner) (Commitment, error) {
 	var id, provider, consumer, root []byte
 	var chunks, expires, block int64
-	var status, deliver, meta string
+	var status, meta string
 	var descJSON, sigBytes []byte
-	if err := row.Scan(&id, &provider, &consumer, &root, &chunks, &expires, &block, &status, &deliver, &meta, &descJSON, &sigBytes); err != nil {
+	if err := row.Scan(&id, &provider, &consumer, &root, &chunks, &expires, &block, &status, &meta, &descJSON, &sigBytes); err != nil {
 		if err == pgx.ErrNoRows {
 			return Commitment{}, err
 		}
@@ -237,7 +228,6 @@ func scanCommitment(row scanner) (Commitment, error) {
 		ExpiresAt:    expires,
 		Block:        block,
 		Status:       status,
-		DeliverURL:   deliver,
 		Metadata:     meta,
 	}
 	return withDelivery(c, descJSON, sigBytes), nil

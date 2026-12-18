@@ -94,7 +94,7 @@ go run ./cmd/pull -offer 3        # or: -id <commitment-id>
 - **Checked at connect time:** the address `pull` actually connects to must be public. A name that looked public when announced cannot point `pull` at a private address later (DNS rebinding). Redirects and proxy environment variables are ignored.
 - **Checked only if you ask:** the descriptor signature. Set `PROVIDER_CONTROLLER` to the provider's controller public key. Take it from **your own chain node**, not from the market: a market that lies about the descriptor can lie about the key too. Without it, `pull` prints a note that the signature was not verified.
 - **Not covered yet:** `pull` still reads the Merkle root from the market. If the market lies about it, the consumer's final `close_commitment` fails on the chain because the hashes differ, but only at the end. Reading the root and the controller key straight from the chain is future work.
-- A descriptor that is present but invalid, expired or badly signed is an error. `pull` never falls back to the old `deliver_url` in that case.
+- A descriptor that is present but invalid, expired or badly signed is an error. `pull` has no other source to fall back to.
 
 ## Local development
 
@@ -114,14 +114,11 @@ The API reads the flag once, when it starts.
 | `ARTHNEURA_ALLOW_LOCAL_DELIVERY` | api, announce, pull | `1` allows http and local addresses. Development only. |
 | `DELIVER_ADDR` | provider | Listen address. Default `127.0.0.1:8090`. |
 | `PROVIDER_CONTROLLER` | pull | Provider controller public key (hex). Turns on signature verification. |
-| `PULL_REQUIRE_DESCRIPTOR` | pull | `1` refuses the old `deliver_url`. |
 | `PULL_TIMEOUT_SEC` | pull | Timeout per request. Default 30. |
 | `PULL_MAX_CHUNKS`, `PULL_MAX_CHUNK_BYTES`, `PULL_MAX_TOTAL_BYTES` | pull | Limits on what a provider can make you download. |
 | `MARKET_URL` | pull, provider | The market API. |
 | `EVIDENCE_DIR` | pull | Where fetched chunks are written. |
 
-## The older single-URL route (deprecated)
+## Migrating from the single-URL route
 
-`POST /v1/commitments/{id}/deliver` with `url`, `expires_at` and a v1 signature (`go run ./cmd/announce -id <id>`) still works, and `pull` uses the stored `deliver_url` when there is no descriptor. It is kept only for local demos and will be removed. Responses carry a `Deprecation` header.
-
-To migrate, add `-base-url` to `cmd/announce` and post the output to `/delivery`.
+`POST /v1/commitments/{id}/deliver`, the `deliver_url` field and `cmd/announce -url` were removed. The route now answers 404, and commitments no longer carry `deliver_url`. Add `-base-url` to `cmd/announce` and post its output to `/delivery`. A commitment that was announced only through the old route has no descriptor: the provider must announce it again.

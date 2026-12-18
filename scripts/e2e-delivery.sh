@@ -169,30 +169,15 @@ sleep 3
 check "pull refuses it once it has expired" 1 "$(pull "$C3" ARTHNEURA_ALLOW_LOCAL_DELIVERY=1 PROVIDER_CONTROLLER="$ALICE_PUB")"
 check "  and says it is in the past" yes "$(said 'in the past')"
 
-echo "== the older single-URL route"
-SIGNER=alice "$BIN/announce" -id "$C2" -url "$PROVIDER_URL" >"$WORK/c2-v1.json"
-python3 -c "
-import json
-d = json.load(open('$WORK/c2-v1.json'))
-json.dump({'url': d['url'], 'expires_at': d['expires_at'], 'signature': d['signature']}, open('$WORK/c2-body.json', 'w'))
-"
-check "the legacy announcement is accepted" 200 "$(post "$DEV/v1/commitments/$C2/deliver" "$WORK/c2-body.json")"
-check "pull still works through the legacy URL" 0 "$(pull "$C2")"
-check "  and fetched the right bytes" "helloworldarth" "$(cat "$WORK/ev/received.bin" 2>/dev/null)"
-check "PULL_REQUIRE_DESCRIPTOR refuses the legacy URL" 1 "$(pull "$C2" PULL_REQUIRE_DESCRIPTOR=1)"
-
-echo "== no downgrade"
-SIGNER=alice "$BIN/announce" -id "$C1" -url "$PROVIDER_URL" >"$WORK/c1-v1.json"
-python3 -c "
-import json
-d = json.load(open('$WORK/c1-v1.json'))
-json.dump({'url': d['url'], 'expires_at': d['expires_at'], 'signature': d['signature']}, open('$WORK/c1-body.json', 'w'))
-"
-check "a legacy URL is also stored for the commitment that has a descriptor" 200 "$(post "$DEV/v1/commitments/$C1/deliver" "$WORK/c1-body.json")"
-check "a bad descriptor does not fall back to that legacy URL" 1 "$(pull "$C1")"
-check "  and still reports the descriptor problem" yes "$(said 'invalid delivery descriptor')"
+echo "== the older single-URL route is gone"
+printf '%s' "{\"url\":\"$PROVIDER_URL\",\"expires_at\":1,\"signature\":\"00\"}" >"$WORK/legacy.json"
+code="$(post "$DEV/v1/commitments/$C2/deliver" "$WORK/legacy.json")"
+case "$code" in 404|405) code=gone ;; esac
+check "POST /deliver no longer exists" gone "$code"
+check "announce refuses to run without -base-url" 1 "$(SIGNER=alice "$BIN/announce" -id "$C2" >/dev/null 2>&1; echo $?)"
 
 echo "== the helper the demo scripts use"
+
 check "the helper's built-in controller key is alice's" "$ALICE_PUB" "$(. scripts/lib-delivery.sh; echo "$PROVIDER_CONTROLLER")"
 check "the helper announces a descriptor" "delivery announced: $PROVIDER_URL" \
   "$(. scripts/lib-delivery.sh; MARKET_URL="$DEV" DELIVER_URL="$PROVIDER_URL" announce_delivery "$C4")"

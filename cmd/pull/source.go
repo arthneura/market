@@ -22,7 +22,6 @@ type announced struct {
 type source struct {
 	base     string // base URL without a trailing slash
 	label    string
-	legacy   bool // came from the old deliver_url, not from a descriptor
 	verified bool // the descriptor signature was checked against a trusted key
 }
 
@@ -48,12 +47,12 @@ func controllerFromEnv() (*[32]byte, error) {
 //
 //   - A commitment with a delivery descriptor uses it. If the descriptor is
 //     invalid, expired or badly signed that is an error: there is no silent
-//     fallback to deliver_url, which would let a bad descriptor downgrade us.
-//   - Otherwise the old deliver_url is used, unless requireDescriptor is set.
+//     fallback to anything else.
+//   - Otherwise there is nothing to pull from, which is an error.
 //
 // With a controller key the descriptor signature is verified; without one only
 // the descriptor's own rules (public host, expiry window, seq) are checked.
-func pickSource(c commitment, idHex string, controller *[32]byte, opt delivery.Options, requireDescriptor bool) (source, error) {
+func pickSource(c commitment, idHex string, controller *[32]byte, opt delivery.Options) (source, error) {
 	if c.Delivery != nil {
 		d, err := delivery.Parse(c.Delivery.Descriptor)
 		if err != nil {
@@ -87,15 +86,5 @@ func pickSource(c commitment, idHex string, controller *[32]byte, opt delivery.O
 		}, nil
 	}
 
-	if requireDescriptor {
-		return source{}, fmt.Errorf("the provider has not announced a delivery descriptor (PULL_REQUIRE_DESCRIPTOR=1)")
-	}
-	if strings.TrimSpace(c.DeliverURL) == "" {
-		return source{}, fmt.Errorf("the provider has not announced where to fetch the data")
-	}
-	base, err := checkDeliverURL(c.DeliverURL)
-	if err != nil {
-		return source{}, err
-	}
-	return source{base: base, label: "legacy deliver_url", legacy: true}, nil
+	return source{}, fmt.Errorf("the provider has not announced a delivery descriptor")
 }

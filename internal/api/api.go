@@ -4,15 +4,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/arthneura/arthneura-market/internal/announce"
 	"github.com/arthneura/arthneura-market/internal/faucet"
 	"github.com/arthneura/arthneura-market/internal/offersign"
 	"github.com/arthneura/arthneura-market/internal/schema"
@@ -68,74 +65,6 @@ func NewMux(db *store.Store) *http.ServeMux {
 		}
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, item)
-	})
-	mux.HandleFunc("POST /v1/commitments/{id}/deliver", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Deprecation", "@1797465600")
-		w.Header().Set("Link", `</v1/commitments/`+url.PathEscape(r.PathValue("id"))+`/delivery>; rel="successor-version"`)
-		log.Print("deprecated: POST /v1/commitments/{id}/deliver called; use /delivery")
-		idHex := strings.TrimSpace(r.PathValue("id"))
-		id, err := hex.DecodeString(idHex)
-		if err != nil || len(id) != 32 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad commitment id"})
-			return
-		}
-		var body struct {
-			URL       string `json:"url"`
-			ExpiresAt int64  `json:"expires_at"`
-			Signature string `json:"signature"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.URL) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "url required"})
-			return
-		}
-		item0, err := db.GetCommitment(r.Context(), idHex)
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "commitment not found"})
-			return
-		}
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		agent, err := db.GetAgent(r.Context(), item0.Provider)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "provider agent not indexed"})
-			return
-		}
-		ctrl, err := hex.DecodeString(agent.Controller)
-		if err != nil || len(ctrl) != 32 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad controller"})
-			return
-		}
-		sigb, err := hex.DecodeString(strings.TrimSpace(body.Signature))
-		if err != nil || len(sigb) != 64 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "signature must be 64-byte hex"})
-			return
-		}
-		var pub [32]byte
-		var sig [64]byte
-		copy(pub[:], ctrl)
-		copy(sig[:], sigb)
-		deliverURL := strings.TrimSpace(body.URL)
-		if err := announce.ValidateURL(deliverURL); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		msg := announce.Message(idHex, deliverURL, body.ExpiresAt)
-		if err := announce.VerifyBounded(pub, sig, msg, body.ExpiresAt, announce.MaxLifetime); err != nil {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
-			return
-		}
-		if err := db.SetDeliverURL(r.Context(), id, deliverURL); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		item, err := db.GetCommitment(r.Context(), idHex)
-		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]string{"ok": "true"})
 			return
 		}
 		writeJSON(w, http.StatusOK, item)

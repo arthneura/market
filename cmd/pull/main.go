@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -33,7 +32,6 @@ type commitment struct {
 	CommitmentID string     `json:"commitment_id"`
 	MerkleRoot   string     `json:"merkle_root"`
 	TotalChunks  int64      `json:"total_chunks"`
-	DeliverURL   string     `json:"deliver_url"`
 	Delivery     *announced `json:"delivery"`
 	Status       string     `json:"status"`
 }
@@ -67,18 +65,6 @@ func cleanCommitmentID(s string) (string, error) {
 		return "", fmt.Errorf("commitment id must be 32-byte hex")
 	}
 	return hex.EncodeToString(b), nil
-}
-
-func checkDeliverURL(raw string) (string, error) {
-	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("bad deliver_url")
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return "", fmt.Errorf("deliver_url must be http or https")
-	}
-	return raw, nil
 }
 
 func main() {
@@ -146,20 +132,14 @@ func main() {
 		label = "commitment=" + c0
 	}
 
-	src, err := pickSource(com, cid, controller, delivery.Options{AllowLocal: allowLocal}, os.Getenv("PULL_REQUIRE_DESCRIPTOR") == "1")
+	src, err := pickSource(com, cid, controller, delivery.Options{AllowLocal: allowLocal})
 	if err != nil {
 		log.Fatal(err)
 	}
 	base := src.base
-	dataClient := client
-	if src.legacy {
-		log.Print("warning: using the deprecated deliver_url; ask the provider to announce a delivery descriptor")
-	}
-	if !src.legacy {
-		dataClient = newGuardedClient(timeout, allowLocal)
-		if !src.verified {
-			log.Printf("note: the descriptor signature was NOT verified; set PROVIDER_CONTROLLER to the provider's controller public key (from your own chain node)")
-		}
+	dataClient := newGuardedClient(timeout, allowLocal)
+	if !src.verified {
+		log.Printf("note: the descriptor signature was NOT verified; set PROVIDER_CONTROLLER to the provider's controller public key (from your own chain node)")
 	}
 	rootb, err := hex.DecodeString(rootHex)
 	if err != nil || len(rootb) != 32 {

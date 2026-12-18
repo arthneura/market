@@ -20,7 +20,6 @@ type Commitment struct {
 	ExpiresAt    int64  `json:"expires_at"`
 	Block        int64  `json:"block"`
 	Status       string `json:"status"`
-	DeliverURL   string `json:"deliver_url"`
 	Metadata     string `json:"metadata"`
 }
 

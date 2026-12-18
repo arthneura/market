@@ -63,8 +63,3 @@ func announceDelivery(market, cid, dir string) error {
 	}
 	return nil
 }
-
-// pullReady reports whether the buyer has somewhere to pull from.
-func pullReady(hasDescriptor bool, deliverURL string) bool {
-	return hasDescriptor || strings.TrimSpace(deliverURL) != ""
-}

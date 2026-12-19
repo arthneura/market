@@ -21,13 +21,16 @@ var (
 // SetOfferSpecOnce stores an offer's delivery spec. The first spec wins: the
 // same spec again is accepted (idempotent), a different one is refused with
 // ErrSpecAlreadySet. That also makes replaying an older signed spec useless.
+// The indexer copies the root and chunk count onto an offer it links to a
+// commitment but not the window, so a matching spec may still fill the window.
 func (s *Store) SetOfferSpecOnce(ctx context.Context, id int64, root []byte, chunks, blocks int64) error {
 	tag, err := s.pool.Exec(ctx, `
         UPDATE offers
         SET merkle_root = $2, total_chunks = $3, expires_in_blocks = $4
         WHERE id = $1 AND status IN ('open','accepted')
           AND (merkle_root IS NULL
-               OR (merkle_root = $2 AND total_chunks = $3 AND expires_in_blocks = $4))
+               OR (merkle_root = $2 AND total_chunks = $3
+                   AND (expires_in_blocks IS NULL OR expires_in_blocks = $4)))
     `, id, root, chunks, blocks)
 	if err != nil {
 		return err

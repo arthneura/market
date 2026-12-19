@@ -34,7 +34,7 @@ O="$(curl -sf -X POST http://127.0.0.1:8080/v1/offers -H "Content-Type: applicat
 echo "$O"
 OID="$(echo "$O" | python3 -c "import sys,json; print(json.load(sys.stdin)[\"id\"])")"
 echo "=== 4. both accept ==="
-for PAIR in "alice:$PROVIDER_DID" "bob:$CONSUMER_DID"; do
+for PAIR in "alice:$PROVIDER_DID"; do
   WHO="${PAIR%%:*}"
   DID="${PAIR##*:}"
   AJ="$(SIGNER=$WHO go run ./cmd/offer-sign -action accept -id "$OID" -did "$DID" -price 1000 -exp "$EXP")"

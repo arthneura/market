@@ -39,8 +39,9 @@ func main() {
 }
 
 type offer struct {
-	ID     int64  `json:"id"`
-	Status string `json:"status"`
+	ID        int64  `json:"id"`
+	Status    string `json:"status"`
+	ListingID int64  `json:"listing_id"`
 }
 
 type offersResp struct {
@@ -95,6 +96,8 @@ func runOnce() error {
 		return err
 	}
 
+	sellers := fetchSellers(market)
+
 	for _, o := range resp.Offers {
 		if o.Status != "accepted" {
 			continue
@@ -106,6 +109,9 @@ func runOnce() error {
 			continue
 		}
 		if strings.Contains(string(stampOut), "delivery spec missing") {
+			if !sellers.isSeller(o.ListingID, local) {
+				continue
+			}
 			log.Printf("[INFO] AUTO-SPEC offer=%d", o.ID)
 			merkle := "9142ff269362d78a4ed27fae5a2a0a28bc9f9f278508139f45ccad8bb0ef326f"
 			retry(func() error {
@@ -120,20 +126,13 @@ func runOnce() error {
 			Ready        bool   `json:"ready"`
 			Reason       string `json:"reason"`
 			MerkleRoot   string `json:"merkle_root"`
+			TotalChunks  int64  `json:"total_chunks"`
 		}
 		if err := json.Unmarshal(stampOut, &st); err != nil {
 			continue
 		}
 		prov := strings.TrimPrefix(st.ProviderDID, "0x")
 		cons := strings.TrimPrefix(st.ConsumerDID, "0x")
-		if local == prov && strings.Contains(st.Reason, "delivery spec missing") {
-			log.Printf("[INFO] AUTO-SPEC offer=%d", o.ID)
-			merkle := "9142ff269362d78a4ed27fae5a2a0a28bc9f9f278508139f45ccad8bb0ef326f"
-			retry(func() error {
-				return runBin("spec-me", "OWNER_DIR="+dir, "OFFER_ID="+fmt.Sprint(o.ID), "MERKLE_ROOT="+merkle, "TOTAL_CHUNKS=1", "MARKET_URL="+market)
-			})
-			continue
-		}
 		if local == prov && (st.CommitmentID == "" || st.CommitmentID == "null") {
 			log.Printf("[INFO] AUTO-REGISTER offer=%d", o.ID)
 			retry(func() error {
@@ -146,8 +145,13 @@ func runOnce() error {
 			var c struct {
 				Status string `json:"status"`
 			}
-			already := json.Unmarshal(cOut, &c) == nil && c.Status == "acknowledged"
-			if !already {
+			parsed := json.Unmarshal(cOut, &c) == nil
+			status := ""
+			if parsed {
+				status = c.Status
+			}
+			lock, pullOK := buyerActions(status)
+			if lock {
 				log.Printf("[INFO] AUTO-LOCK offer=%d", o.ID)
 				retry(func() error {
 					return runBin("lock-me", "OWNER_DIR="+dir, "COMMITMENT_ID="+cid, "CHAIN_WS="+chainWS)
@@ -159,7 +163,7 @@ func runOnce() error {
 				var c struct {
 					Delivery *struct{} `json:"delivery"`
 				}
-				if json.Unmarshal(cOut, &c) == nil && c.Delivery != nil {
+				if pullOK && json.Unmarshal(cOut, &c) == nil && c.Delivery != nil {
 					log.Printf("[INFO] AUTO-PULL offer=%d commitment=%s", o.ID, cid)
 					pullErr := false
 					retry(func() error {
@@ -183,7 +187,7 @@ func runOnce() error {
 									"COMMITMENT_ID="+cid,
 									"CONSUMER_DID="+local,
 									"MERKLE_ROOT="+strings.TrimPrefix(st.MerkleRoot, "0x"),
-									"TOTAL_CHUNKS=1",
+									"TOTAL_CHUNKS="+closeChunks(st.TotalChunks),
 									"CHAIN_WS="+chainWS,
 									"CONTROLLER_SEED="+strings.TrimSpace(string(mustRead(filepath.Join(dir, "controller.seed")))))
 							})
@@ -199,6 +203,7 @@ func runOnce() error {
 			cOut, err := exec.Command("curl", "-s", market+"/v1/commitments/"+cid).Output()
 			if err == nil {
 				var c struct {
+					Status   string `json:"status"`
 					Delivery *struct {
 						Descriptor struct {
 							ExpiresAt int64 `json:"expires_at"`
@@ -210,7 +215,7 @@ func runOnce() error {
 					if c.Delivery != nil {
 						exp = c.Delivery.Descriptor.ExpiresAt
 					}
-					if announceDue(c.Delivery != nil, exp, time.Now().Unix()) {
+					if sellerAnnounceDue(c.Status, c.Delivery != nil, exp, time.Now().Unix()) {
 						log.Printf("[INFO] AUTO-ANNOUNCE offer=%d commitment=%s", o.ID, cid)
 						retry(func() error { return announceDelivery(market, cid, dir) })
 					}

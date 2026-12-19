@@ -110,14 +110,14 @@ func TestPickSourceRejectsAnAnnouncementForAnotherCommitment(t *testing.T) {
 	}
 }
 
-// A bad descriptor must not silently fall back to the legacy URL.
+// A bad descriptor is an error; there is nothing to fall back to.
 func TestPickSourceDoesNotFallBackFromABadDescriptor(t *testing.T) {
 	bad := pickDescriptor()
 	bad.BaseURL = "https://127.0.0.1:8443"
 	a, _ := announcedFor(t, bad)
 	c := commitment{Delivery: a}
 	if _, err := pickSource(c, pickID, nil, pickOpts()); err == nil {
-		t.Fatal("a local descriptor must be refused, not replaced by the legacy URL")
+		t.Fatal("a local descriptor must be refused")
 	}
 }
 

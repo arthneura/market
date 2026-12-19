@@ -23,6 +23,10 @@ is **linked** to the offer. Both steps are protected.
 - The **first spec wins**. Sending the same spec again is fine; a different one is
   refused with `409`, so replaying an older signed spec does nothing. To change a
   spec, cancel the offer and make a new one.
+- When the indexer has already linked a commitment to the offer, it copied the
+  merkle root and chunk count from the chain. The seller's signed spec with the
+  same root and chunk count is still accepted and adds the delivery window; a
+  different root or chunk count is refused with `409`.
 
 `cmd/spec-me` builds and signs the request. It finds the seller identity like
 `accept-me`: the DID from `OWNER_DID` or `owner.did`, the seed from

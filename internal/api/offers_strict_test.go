@@ -329,3 +329,37 @@ func TestStrictOffersTurnedOffKeepsTheOldRoutes(t *testing.T) {
 	status, resp = f.post(commitmentPath(id), map[string]any{"commitment_id": hex.EncodeToString(randBytes(t, 32))})
 	mustStatus(t, status, http.StatusOK, resp)
 }
+
+// The indexer links an accepted offer to a new commitment and copies the
+// commitment's root and chunk count onto it, but not the delivery window. The
+// seller's matching signed spec must still be accepted and fill the window.
+func TestStrictOffersSpecAfterAutoLink(t *testing.T) {
+	f := newOfferFixture(t, true)
+	offerID := f.offer(true)
+	root := randBytes(t, 32)
+	cid := randBytes(t, 32)
+	if err := f.db.LinkOfferByParties(context.Background(), f.seller.did, f.consumer.did, cid, root, 3); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/v1/offers/%d/spec", offerID)
+	exp := time.Now().Unix() + 600
+
+	status, resp := f.post(path, f.specBody(offerID, f.seller, root, 3, 1000, exp))
+	mustStatus(t, status, http.StatusOK, resp)
+	off, err := f.db.GetOffer(context.Background(), offerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.ExpiresInBlocks != 1000 {
+		t.Fatalf("the spec must fill the delivery window, got %d", off.ExpiresInBlocks)
+	}
+
+	status, resp = f.post(path, f.specBody(offerID, f.seller, root, 3, 1000, exp))
+	mustStatus(t, status, http.StatusOK, resp)
+
+	status, resp = f.post(path, f.specBody(offerID, f.seller, root, 3, 2000, exp))
+	mustStatus(t, status, http.StatusConflict, resp)
+
+	status, resp = f.post(path, f.specBody(offerID, f.seller, randBytes(t, 32), 3, 1000, exp))
+	mustStatus(t, status, http.StatusConflict, resp)
+}

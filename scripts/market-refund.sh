@@ -22,7 +22,7 @@ OFF_JSON="$(SIGNER=bob go run ./cmd/offer-sign -action create -id "$LID" -did "$
 SIG="$(echo "$OFF_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin)[\"signature\"])")"
 O="$(curl -sf -X POST http://127.0.0.1:8080/v1/offers -H "Content-Type: application/json" -d "{\"listing_id\":$LID,\"from_did\":\"$CONSUMER_DID\",\"to_did\":\"$PROVIDER_DID\",\"price\":1000,\"expires_at\":$EXP,\"signature\":\"$SIG\"}")"
 OID="$(echo "$O" | python3 -c "import sys,json; print(json.load(sys.stdin)[\"id\"])")"
-for PAIR in "alice:$PROVIDER_DID" "bob:$CONSUMER_DID"; do
+for PAIR in "alice:$PROVIDER_DID"; do
   WHO="${PAIR%%:*}"; DID="${PAIR##*:}"
   AJ="$(SIGNER=$WHO go run ./cmd/offer-sign -action accept -id "$OID" -did "$DID" -price 1000 -exp "$EXP")"
   SIG="$(echo "$AJ" | python3 -c "import sys,json; print(json.load(sys.stdin)[\"signature\"])")"

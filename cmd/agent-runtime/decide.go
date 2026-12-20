@@ -3,9 +3,12 @@ package main
 import (
 	"encoding/json"
 	"log"
+	"net"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // buyerActions says what the buyer's runtime may do for a commitment in the
@@ -79,4 +82,31 @@ func fetchSellers(market string) sellerMap {
 		return sellerMap{}
 	}
 	return parseSellers(b)
+}
+
+// providerAddr is where the seller's provider listens: DELIVER_ADDR, or the
+// provider's own default.
+func providerAddr() string {
+	if a := strings.TrimSpace(os.Getenv("DELIVER_ADDR")); a != "" {
+		return a
+	}
+	return "127.0.0.1:8090"
+}
+
+// listening reports whether something accepts TCP connections on addr. The
+// runtime uses it, not a process search, to learn whether a provider is up:
+// "pgrep -f provider" also matches system processes such as fileproviderd.
+func listening(addr string) bool {
+	c, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
+// deliveryURL is the base_url announced for a commitment: the provider's
+// address plus /c/<commitment id>, where "provider -store" serves it.
+func deliveryURL(base, cid string) string {
+	return strings.TrimRight(strings.TrimSpace(base), "/") + "/c/" + strings.TrimPrefix(strings.ToLower(strings.TrimSpace(cid)), "0x")
 }

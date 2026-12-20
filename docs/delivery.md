@@ -96,6 +96,10 @@ go run ./cmd/pull -offer 3        # or: -id <commitment-id>
 - **Not covered yet:** `pull` still reads the Merkle root from the market. If the market lies about it, the consumer's final `close_commitment` fails on the chain because the hashes differ, but only at the end. Reading the root and the controller key straight from the chain is future work.
 - A descriptor that is present but invalid, expired or badly signed is an error. `pull` has no other source to fall back to.
 
+## One provider for many commitments
+
+`cmd/provider -store` serves every commitment whose chunks the offchain client stored (`ARTHNEURA_CHUNK_STORE`, default `/tmp/arthneura-offchain-store`), each under its own path: `GET /c/<commitment id>/root` and `GET /c/<commitment id>/chunks/<i>`. For every request the provider reads the commitment's root and chunk count from the market (`MARKET_URL`) and serves nothing unless the stored chunks hash to that root. Announce `-base-url <public host>/c/<commitment id>`. `agent-runtime` does this itself: it starts `provider -store` when nothing listens on `DELIVER_ADDR`, and announces `DELIVER_BASE_URL/c/<commitment id>`.
+
 ## Local development
 
 `ARTHNEURA_ALLOW_LOCAL_DELIVERY=1` lets `http`, `localhost` and private addresses through, in the market API, in `cmd/announce` and in `cmd/pull`. It also turns off the connect-time address guard. Never set it on a real deployment.
@@ -112,7 +116,8 @@ The API reads the flag once, when it starts.
 | Variable | Used by | Meaning |
 | --- | --- | --- |
 | `ARTHNEURA_ALLOW_LOCAL_DELIVERY` | api, announce, pull | `1` allows http and local addresses. Development only. |
-| `DELIVER_ADDR` | provider | Listen address. Default `127.0.0.1:8090`. |
+| `DELIVER_ADDR` | provider, agent-runtime | Listen address. Default `127.0.0.1:8090`. |
+| `ARTHNEURA_CHUNK_STORE` | provider | Where the offchain client keeps chunks (`-commitment`, `-store`). Default `/tmp/arthneura-offchain-store`. |
 | `PROVIDER_CONTROLLER` | pull | Provider controller public key (hex). Turns on signature verification. |
 | `PULL_TIMEOUT_SEC` | pull | Timeout per request. Default 30. |
 | `PULL_MAX_CHUNKS`, `PULL_MAX_CHUNK_BYTES`, `PULL_MAX_TOTAL_BYTES` | pull | Limits on what a provider can make you download. |

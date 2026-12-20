@@ -68,11 +68,11 @@ func runOnce() error {
 		seed := strings.TrimSpace(string(mustRead(filepath.Join(dir, "controller.seed"))))
 		_ = runBin("decide-me", "OWNER_DIR="+dir, "OWNER_DID="+did, "CONTROLLER_SEED="+seed, "MARKET_URL="+market)
 
-		// AUTO-PROVIDER: start provider in background if not already running
-		if _, err := exec.Command("pgrep", "-f", "provider").Output(); err != nil {
+		// AUTO-PROVIDER: start "provider -store" in the background if nothing listens on DELIVER_ADDR
+		if !listening(providerAddr()) {
 			log.Println("[INFO] AUTO-PROVIDER starting")
 			bin := filepath.Join(os.Getenv("HOME"), ".arthneura", "bin", "provider")
-			cmd := exec.Command(bin)
+			cmd := exec.Command(bin, "-store")
 			cmd.Env = append(os.Environ(), "OWNER_DIR="+dir, "MARKET_URL="+market)
 			cmd.Stdout = nil
 			cmd.Stderr = nil

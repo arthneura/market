@@ -21,7 +21,12 @@ type stamp struct {
 
 func main() {
 	offer := flag.Int64("offer", 0, "serve chunks that match this offer stamp")
+	commitment := flag.String("commitment", "", "serve the chunks the offchain client stored for this commitment id (ARTHNEURA_CHUNK_STORE)")
 	flag.Parse()
+
+	if *offer > 0 && *commitment != "" {
+		log.Fatal("use -offer or -commitment, not both")
+	}
 
 	addr := deliverAddr(os.Getenv("DELIVER_ADDR"))
 
@@ -56,6 +61,28 @@ func main() {
 			log.Fatalf("local payload root=%x does not match stamp root=%s — refusing to serve", root, s.MerkleRoot)
 		}
 		log.Printf("serving offer=%d commitment=%s", *offer, s.CommitmentID)
+	} else if *commitment != "" {
+		market := os.Getenv("MARKET_URL")
+		if market == "" {
+			market = "http://127.0.0.1:8080"
+		}
+		id, err := cleanStoreID(*commitment)
+		if err != nil {
+			log.Fatal(err)
+		}
+		var c struct {
+			MerkleRoot  string `json:"merkle_root"`
+			TotalChunks int64  `json:"total_chunks"`
+		}
+		if err := fetchJSON(market+"/v1/commitments/"+id, &c); err != nil {
+			log.Fatal(err)
+		}
+		loaded, err := chunksFromStore(chunkStoreDir(os.Getenv("ARTHNEURA_CHUNK_STORE")), id, c.TotalChunks, c.MerkleRoot)
+		if err != nil {
+			log.Fatal(err)
+		}
+		chunks = loaded
+		log.Printf("serving commitment=%s from the chunk store", id)
 	}
 
 	root := merkle.Root(chunks)

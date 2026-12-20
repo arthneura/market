@@ -22,10 +22,14 @@ type stamp struct {
 func main() {
 	offer := flag.Int64("offer", 0, "serve chunks that match this offer stamp")
 	commitment := flag.String("commitment", "", "serve the chunks the offchain client stored for this commitment id (ARTHNEURA_CHUNK_STORE)")
+	store := flag.Bool("store", false, "serve every commitment in the chunk store (ARTHNEURA_CHUNK_STORE) under /c/<id>")
 	flag.Parse()
 
 	if *offer > 0 && *commitment != "" {
 		log.Fatal("use -offer or -commitment, not both")
+	}
+	if *store && (*offer > 0 || *commitment != "") {
+		log.Fatal("-store cannot be combined with -offer or -commitment")
 	}
 
 	addr := deliverAddr(os.Getenv("DELIVER_ADDR"))
@@ -83,6 +87,30 @@ func main() {
 		}
 		chunks = loaded
 		log.Printf("serving commitment=%s from the chunk store", id)
+	}
+
+	if *store {
+		market := os.Getenv("MARKET_URL")
+		if market == "" {
+			market = "http://127.0.0.1:8080"
+		}
+		dir := chunkStoreDir(os.Getenv("ARTHNEURA_CHUNK_STORE"))
+		lookup := func(id string) (string, int64, error) {
+			var c struct {
+				MerkleRoot  string `json:"merkle_root"`
+				TotalChunks int64  `json:"total_chunks"`
+			}
+			if err := fetchJSON(market+"/v1/commitments/"+id, &c); err != nil {
+				return "", 0, err
+			}
+			return c.MerkleRoot, c.TotalChunks, nil
+		}
+		log.Printf("provider on %s serving every commitment in %s under /c/<id>", addr, dir)
+		if !isLoopbackAddr(addr) {
+			log.Printf("warning: %s is not a loopback address and this server speaks plain HTTP; put a TLS reverse proxy in front of it (docs/delivery.md)", addr)
+		}
+		log.Printf("to announce: SIGNER=... go run ./cmd/announce -id <commitment-id> -base-url https://<your-public-host>/c/<commitment-id>")
+		log.Fatal(newServer(addr, newStoreHandler(dir, lookup)).ListenAndServe())
 	}
 
 	root := merkle.Root(chunks)

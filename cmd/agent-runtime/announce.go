@@ -23,7 +23,8 @@ func announceDue(announced bool, expiresAt, now int64) bool {
 // announceDelivery signs a delivery descriptor with the owner's controller key
 // and posts it to the market.
 //
-// DELIVER_BASE_URL (or DELIVER_URL) is where the provider serves the data. The
+// DELIVER_BASE_URL (or DELIVER_URL) is where the provider runs (provider -store).
+// The announced base_url is that address plus /c/<commitment id>. The
 // default, http://127.0.0.1:8090, is a local address: it only works with
 // ARTHNEURA_ALLOW_LOCAL_DELIVERY=1, which is meant for development.
 func announceDelivery(market, cid, dir string) error {
@@ -36,7 +37,7 @@ func announceDelivery(market, cid, dir string) error {
 	}
 
 	bin := filepath.Join(os.Getenv("HOME"), ".arthneura", "bin", "announce")
-	cmd := exec.Command(bin, "-id", cid, "-base-url", base)
+	cmd := exec.Command(bin, "-id", cid, "-base-url", deliveryURL(base, cid))
 	cmd.Env = append(os.Environ(), "ANNOUNCE_SEED="+strings.TrimSpace(string(mustRead(filepath.Join(dir, "controller.seed")))))
 	// Only stdout is the request body; the controller key and seq go to stderr.
 	body, err := cmd.Output()

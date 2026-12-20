@@ -1,6 +1,13 @@
 package main
 
-import "testing"
+import (
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/arthneura/arthneura-market/internal/delivery"
+)
 
 func TestBuyerActions(t *testing.T) {
 	cases := []struct {
@@ -69,5 +76,51 @@ func TestSellers(t *testing.T) {
 	}
 	if len(parseSellers([]byte("not json"))) != 0 {
 		t.Fatal("bad json must give no sellers")
+	}
+}
+
+func TestDeliveryURL(t *testing.T) {
+	cid := strings.Repeat("ab", 32)
+	for in, want := range map[string]string{
+		"http://127.0.0.1:8090":          "http://127.0.0.1:8090/c/" + cid,
+		"https://provider.example.com/":  "https://provider.example.com/c/" + cid,
+		" https://provider.example.com ": "https://provider.example.com/c/" + cid,
+	} {
+		if got := deliveryURL(in, cid); got != want {
+			t.Fatalf("deliveryURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := deliveryURL("https://p.example.com", "0x"+strings.ToUpper(cid)); got != "https://p.example.com/c/"+cid {
+		t.Fatalf("the id must be lowercase without 0x: %q", got)
+	}
+}
+
+// The announced base_url has to pass the market's own descriptor rules.
+func TestDeliveryURLIsAValidBaseURL(t *testing.T) {
+	now := time.Unix(1_796_600_000, 0)
+	d := delivery.Descriptor{
+		V:         1,
+		Method:    "https",
+		BaseURL:   deliveryURL("https://provider.example.com:8443", strings.Repeat("ab", 32)),
+		Seq:       1,
+		ExpiresAt: now.Unix() + 3600,
+	}
+	if err := d.Validate(delivery.Options{Now: now}); err != nil {
+		t.Fatalf("the market would refuse this base_url: %v", err)
+	}
+}
+
+func TestListening(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	if !listening(addr) {
+		t.Fatal("an open port must count as listening")
+	}
+	_ = l.Close()
+	if listening(addr) {
+		t.Fatal("a closed port must not count as listening")
 	}
 }

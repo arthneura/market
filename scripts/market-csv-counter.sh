@@ -48,7 +48,8 @@ cd "$CORE"
 ACTION=acknowledge SIGNER=bob COMMITMENT_ID="0x$CID" CONSUMER_DID="0x$CONSUMER_DID" cargo run -q -p offchain-vector-db
 cd "$ROOT"
 pkill -f "cmd/provider" >/dev/null 2>&1 || true
-CHUNK_MODE=rows PAYLOAD="$PAYLOAD" go run ./cmd/provider -offer "$OID" &
+PROV_BIN="$(provider_bin)"
+CHUNK_MODE=rows PAYLOAD="$PAYLOAD" "$PROV_BIN" -offer "$OID" &
 PROV_PID=$!
 sleep 2
 announce_delivery "$CID"

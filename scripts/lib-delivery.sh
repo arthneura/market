@@ -61,3 +61,15 @@ link_offer_commitment() {
   (cd "$LIB_ROOT" && OFFER_ID="$1" COMMITMENT_ID="$2" \
     MARKET_URL="${MARKET_URL:-http://127.0.0.1:8080}" go run ./cmd/commit-me >/dev/null)
 }
+
+# provider_bin
+# Builds cmd/provider once and prints the path of the binary. Scripts start the
+# provider with it instead of "go run", so that $! is the provider itself:
+# "go run" is only a wrapper, and killing it leaves the provider running.
+# Call it before the provider goes to the background: PROV_BIN="$(provider_bin)".
+# Inside a background command the build would still be running when the script moves on.
+provider_bin() {
+  local out="${TMPDIR:-/tmp}/arthneura-provider"
+  (cd "$LIB_ROOT" && go build -o "$out" ./cmd/provider) || return 1
+  echo "$out"
+}

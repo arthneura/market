@@ -42,6 +42,7 @@ type offer struct {
 	ID        int64  `json:"id"`
 	Status    string `json:"status"`
 	ListingID int64  `json:"listing_id"`
+	Schema    string `json:"schema"`
 }
 
 type offersResp struct {
@@ -112,10 +113,14 @@ func runOnce() error {
 			if !sellers.isSeller(o.ListingID, local) {
 				continue
 			}
-			log.Printf("[INFO] AUTO-SPEC offer=%d", o.ID)
-			merkle := "9142ff269362d78a4ed27fae5a2a0a28bc9f9f278508139f45ccad8bb0ef326f"
+			prep, _, src, err := sellerPayload(dir, o.ListingID, o.Schema)
+			if err != nil {
+				log.Printf("[WARN] AUTO-SPEC offer=%d: %v", o.ID, err)
+				continue
+			}
+			log.Printf("[INFO] AUTO-SPEC offer=%d from %s root=%s chunks=%d", o.ID, src, prep.RootHex(), len(prep.Chunks))
 			retry(func() error {
-				return runBin("spec-me", "OWNER_DIR="+dir, "OFFER_ID="+fmt.Sprint(o.ID), "MERKLE_ROOT="+merkle, "TOTAL_CHUNKS=1", "MARKET_URL="+market)
+				return runBin("spec-me", "OWNER_DIR="+dir, "OFFER_ID="+fmt.Sprint(o.ID), "MERKLE_ROOT="+prep.RootHex(), fmt.Sprintf("TOTAL_CHUNKS=%d", len(prep.Chunks)), "MARKET_URL="+market)
 			})
 			continue
 		}
@@ -134,10 +139,19 @@ func runOnce() error {
 		prov := strings.TrimPrefix(st.ProviderDID, "0x")
 		cons := strings.TrimPrefix(st.ConsumerDID, "0x")
 		if local == prov && (st.CommitmentID == "" || st.CommitmentID == "null") {
-			log.Printf("[INFO] AUTO-REGISTER offer=%d", o.ID)
-			retry(func() error {
-				return runBin("chain-register-me", "OWNER_DIR="+dir, fmt.Sprintf("OFFER_ID=%d", o.ID), "MARKET_URL="+market, "CHAIN_WS="+chainWS)
-			})
+			prep, data, src, perr := sellerPayload(dir, o.ListingID, o.Schema)
+			switch {
+			case perr != nil:
+				log.Printf("[WARN] AUTO-REGISTER offer=%d: %v", o.ID, perr)
+			case !rootMatches(prep.RootHex(), st.MerkleRoot) || int64(len(prep.Chunks)) != st.TotalChunks:
+				log.Printf("[ERROR] AUTO-REGISTER offer=%d: %s has root %s and %d chunks, the offer spec has %s and %d: not registering", o.ID, src, prep.RootHex(), len(prep.Chunks), st.MerkleRoot, st.TotalChunks)
+			default:
+				log.Printf("[INFO] AUTO-REGISTER offer=%d from %s", o.ID, src)
+				retry(func() error {
+					return runBin("chain-register-me", "OWNER_DIR="+dir, fmt.Sprintf("OFFER_ID=%d", o.ID), "MARKET_URL="+market, "CHAIN_WS="+chainWS,
+						"PAYLOAD="+string(data), "CHUNK_MODE="+prep.Mode)
+				})
+			}
 		}
 		if local == cons && st.Ready && st.CommitmentID != "" && st.CommitmentID != "null" {
 			cid := strings.TrimPrefix(st.CommitmentID, "0x")

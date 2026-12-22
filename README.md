@@ -264,7 +264,7 @@ go run ./cmd/pull -offer 3
 DELIVER_ADDR=127.0.0.1:8090 go run ./cmd/provider
 ```
 
-`cmd/pull` checks each chunk against the board's root, and refuses if the stamp is not ready or there is no delivery URL.
+`cmd/pull` first checks the market's root and chunk count against the chain (`CHAIN_WS`), then checks each chunk against that root. It refuses if they differ, the node cannot be read, the stamp is not ready or there is no delivery descriptor.
 
 ## Protocol client and MCP
 

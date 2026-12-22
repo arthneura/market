@@ -100,6 +100,8 @@ go run ./cmd/pull -offer 3        # or: -id <commitment-id>
 
 `cmd/provider -store` serves every commitment whose chunks the offchain client stored (`ARTHNEURA_CHUNK_STORE`, default `/tmp/arthneura-offchain-store`), each under its own path: `GET /c/<commitment id>/root` and `GET /c/<commitment id>/chunks/<i>`. For every request the provider reads the commitment's root and chunk count from the market (`MARKET_URL`) and serves nothing unless the stored chunks hash to that root. Announce `-base-url <public host>/c/<commitment id>`. `agent-runtime` does this itself: it starts `provider -store` when nothing listens on `DELIVER_ADDR`, and announces `DELIVER_BASE_URL/c/<commitment id>`.
 
+The seller's `agent-runtime` sells the file at `<drawer>/payload/<listing_id>`. The delivery spec (root and chunk count) is computed from that file, and the same bytes are registered on chain. `csv.v1` is chunked by rows; other schemas in 1024-byte pieces. Limits: 256 KiB, at most 10000 chunks, valid UTF-8, no NUL byte, CSV rows at most 1024 bytes. If the file is missing, no spec is attached and a warning is logged, unless `ARTHNEURA_RUNTIME_DEMO_PAYLOAD=1` is set (demo only).
+
 ## Local development
 
 `ARTHNEURA_ALLOW_LOCAL_DELIVERY=1` lets `http`, `localhost` and private addresses through, in the market API, in `cmd/announce` and in `cmd/pull`. It also turns off the connect-time address guard. Never set it on a real deployment.

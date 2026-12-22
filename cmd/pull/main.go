@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arthneura/arthneura-market/internal/chain"
 	"github.com/arthneura/arthneura-market/internal/delivery"
 	"github.com/arthneura/arthneura-market/internal/merkle"
 )
@@ -137,7 +136,7 @@ func main() {
 	if ws == "" {
 		ws = "ws://127.0.0.1:9944"
 	}
-	onchain, err := chain.Read(ws, cid, timeout)
+	onchain, err := readChain(ws, cid, timeout)
 	if err != nil {
 		log.Fatalf("cannot verify against the chain, not pulling: %v", err)
 	}

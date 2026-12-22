@@ -132,6 +132,19 @@ func main() {
 		label = "commitment=" + c0
 	}
 
+	ws := os.Getenv("CHAIN_WS")
+	if ws == "" {
+		ws = "ws://127.0.0.1:9944"
+	}
+	onchain, err := readChain(ws, cid, timeout)
+	if err != nil {
+		log.Fatalf("cannot verify against the chain, not pulling: %v", err)
+	}
+	if err := onchain.Check(cid, rootHex, totalN); err != nil {
+		log.Fatalf("market does not match the chain, not pulling: %v", err)
+	}
+	log.Printf("root and chunk count match the chain (%s)", ws)
+
 	src, err := pickSource(com, cid, controller, delivery.Options{AllowLocal: allowLocal})
 	if err != nil {
 		log.Fatal(err)

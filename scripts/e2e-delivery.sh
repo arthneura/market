@@ -5,6 +5,7 @@
 # binaries (macOS: brew install postgresql@16).
 # Run from the repo root: bash scripts/e2e-delivery.sh
 set -uo pipefail
+unset ARTHNEURA_ALLOW_LOCAL_DELIVERY PROVIDER_CONTROLLER CHAIN_WS
 
 PGBIN="${PGBIN:-$(brew --prefix postgresql@16 2>/dev/null)/bin}"
 WORK=/tmp/e2e-delivery
@@ -83,6 +84,8 @@ BIN="$WORK/bin"
 for c in api provider announce pull spec-me commit-me offer-sign; do
   go build -o "$BIN/$c" "./cmd/$c" || { echo "build failed: $c"; exit 1; }
 done
+go build -tags fakechain -o "$BIN/pull" ./cmd/pull || { echo "build failed: fake pull"; exit 1; }
+go build -o "$BIN/pull-real" ./cmd/pull || { echo "build failed: real pull"; exit 1; }
 
 echo "== postgres"
 "$PGBIN/initdb" -D "$WORK/pg" -U arthneura --auth=trust -E UTF8 --locale=C >/dev/null || { echo "initdb failed"; exit 1; }
@@ -99,6 +102,7 @@ PIDS="$PIDS $!"
 wait_for "$PROVIDER_URL/root" || { cat "$WORK/provider.log"; exit 1; }
 ROOT=$(curl -s "$PROVIDER_URL/root" | jget root)
 TOTAL=$(curl -s "$PROVIDER_URL/root" | jget total)
+export FAKE_CHAIN_ROOT="$ROOT" FAKE_CHAIN_TOTAL="$TOTAL"
 
 PROVIDER_DID=$(python3 -c "print('a1'*32)")
 CONSUMER_DID=$(python3 -c "print('b2'*32)")
@@ -151,6 +155,11 @@ check "pull with the wrong controller key refuses" 1 \
 check "  and says the signature check failed" yes "$(said 'descriptor signature check failed')"
 check "pull without a controller key still works" 0 "$(pull "$C1" ARTHNEURA_ALLOW_LOCAL_DELIVERY=1)"
 check "  and says the signature was not verified" yes "$(said 'NOT verified')"
+check "pull refuses a root the chain does not have" 1 "$(pull "$C1" ARTHNEURA_ALLOW_LOCAL_DELIVERY=1 FAKE_CHAIN_ROOT="$(python3 -c "print('ee'*32)")")"
+check "  and says the market does not match" yes "$(said 'market does not match the chain')"
+check "pull refuses a chunk count the chain does not have" 1 "$(pull "$C1" ARTHNEURA_ALLOW_LOCAL_DELIVERY=1 FAKE_CHAIN_TOTAL=999)"
+check "the real pull refuses when the node is unreachable" 1 "$(env MARKET_URL="$DEV" CHAIN_WS=ws://127.0.0.1:1 EVIDENCE_DIR="$WORK/ev" "$BIN/pull-real" -id "$C1" >"$WORK/pull.out" 2>&1; echo $?)"
+check "  and says it cannot verify" yes "$(said 'cannot verify against the chain')"
 
 echo "== replay, wrong signer, unknown commitment"
 announce_v2 alice "$C1" 20 1h "$WORK/c1-seq20.json"

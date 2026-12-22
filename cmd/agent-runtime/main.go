@@ -181,7 +181,7 @@ func runOnce() error {
 					log.Printf("[INFO] AUTO-PULL offer=%d commitment=%s", o.ID, cid)
 					pullErr := false
 					retry(func() error {
-						err := runBin("pull", "COMMITMENT_ID="+cid, "MARKET_URL="+market)
+						err := runBin("pull", "COMMITMENT_ID="+cid, "MARKET_URL="+market, "CHAIN_WS="+chainWS)
 						if err != nil {
 							pullErr = true
 						}

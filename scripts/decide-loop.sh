@@ -89,7 +89,7 @@ if command -v jq >/dev/null 2>&1; then
       if [ -x "$LOCK_BIN" ] && [ -n "$CID" ] && [ "$CID" != "null" ] && [ "$READY" = "true" ]; then
         CLEAN_CID=$(strip_hex "$CID")
         log "AUTO-LOCK offer=$OID commitment=$CLEAN_CID"
-        OWNER_DIR="$DIR" COMMITMENT_ID="$CLEAN_CID" CHAIN_WS="$CHAIN_WS" \
+        OWNER_DIR="$DIR" OFFER_ID="$OID" COMMITMENT_ID="$CLEAN_CID" CHAIN_WS="$CHAIN_WS" \
           retry "$LOCK_BIN" || true
       fi
     fi

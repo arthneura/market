@@ -15,18 +15,21 @@ import (
 	"time"
 
 	"github.com/arthneura/arthneura-market/internal/announce"
+	"github.com/arthneura/arthneura-market/internal/approval"
 	"github.com/arthneura/arthneura-market/pkg/client"
 )
 
 type row struct {
 	ID        int64  `json:"id"`
 	Price     int64  `json:"price"`
+	ListingID int64  `json:"listing_id"`
 	ExpiresAt string `json:"expires_at"`
 	Status    string `json:"status"`
 }
 
 func main() {
 	id := flag.Int64("offer", 0, "offer id")
+	max := flag.Int64("price", 0, "price you agree to pay (required when you are the buyer)")
 	flag.Parse()
 	if *id == 0 {
 		log.Fatal("need -offer")
@@ -92,6 +95,23 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	listings, err := client.New(base).ListListings()
+	if err != nil {
+		log.Fatal(err)
+	}
+	seller := ""
+	for _, l := range listings {
+		if l.ID == hit.ListingID {
+			seller = strings.TrimPrefix(l.SellerDid, "0x")
+		}
+	}
+	if seller == "" {
+		log.Fatal("listing not found")
+	}
+	buyer := seller != did
+	if buyer && *max != hit.Price {
+		log.Fatalf("you are the buyer: pass -price %d only if you agree to pay it", hit.Price)
+	}
 	msg := client.OfferSignMessage("accept", *id, did, hit.Price, exp.Unix())
 	sig, _, err := announce.Sign(seed, msg)
 	if err != nil {
@@ -111,6 +131,11 @@ func main() {
 	b, _ := io.ReadAll(post.Body)
 	if post.StatusCode != 200 {
 		log.Fatalf("accept %d: %s", post.StatusCode, strings.TrimSpace(string(b)))
+	}
+	if buyer {
+		if err := approval.Save(dir, *id, approval.Approval{Price: hit.Price, Seller: seller}); err != nil {
+			log.Printf("warning: approval not recorded, lock-me will refuse this offer: %v", err)
+		}
 	}
 	fmt.Printf("ACCEPT offer=%d status_body=%s\n", *id, strings.TrimSpace(string(b)))
 }

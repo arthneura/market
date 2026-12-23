@@ -15,3 +15,7 @@ signature. The chain is still the court.
     go run ./cmd/owner offer -listing 16 -price 1000
 
 MCP stays read-only. See mcp-reads.md.
+
+## Approvals
+
+Set `OWNER_DIR` when you make an offer. The approved price and seller are written to `<OWNER_DIR>/approved/<offer_id>.json`, and `lock-me` refuses to lock without it.

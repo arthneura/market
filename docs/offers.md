@@ -52,6 +52,8 @@ other party, and, when a spec is set, with the same merkle root and chunk count.
 
 `cmd/commit-me` retries the `retry:true` case up to 10 times, 3 seconds apart.
 
+When you accept as the buyer (a counter-offer), pass `-price N` to `cmd/accept-me`. It must equal the offer price, and it is recorded as your approval for `cmd/lock-me`.
+
 ## Turning it off
 
 Strict offers are on by default. `ARTHNEURA_STRICT_OFFERS=0` brings back the old

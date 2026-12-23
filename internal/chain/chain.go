@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"math/big"
 	"strings"
 	"time"
 
@@ -15,6 +16,8 @@ import (
 // Commitment holds the leading fixed-size fields of VectorDb.VectorCommitments.
 type Commitment struct {
 	ID, Provider, Consumer, MerkleRoot [32]byte
+	Status                             byte
+	Price                              *big.Int
 	TotalChunks                        uint64
 }
 
@@ -94,5 +97,5 @@ func read(ws, idHex string) (Commitment, error) {
 	if raw == nil || len(*raw) == 0 {
 		return none, fmt.Errorf("commitment not found on chain")
 	}
-	return Decode(*raw)
+	return decodeFull(*raw)
 }

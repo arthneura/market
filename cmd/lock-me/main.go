@@ -1,7 +1,13 @@
 package main
 
 import (
+	"encoding/hex"
+	"strconv"
+	"time"
+
 	"fmt"
+	"github.com/arthneura/arthneura-market/internal/approval"
+	"github.com/arthneura/arthneura-market/internal/chain"
 	"log"
 	"os"
 	"os/exec"
@@ -44,6 +50,21 @@ func main() {
 	ws := os.Getenv("CHAIN_WS")
 	if ws == "" {
 		ws = "ws://127.0.0.1:9944"
+	}
+
+	offer, err := strconv.ParseInt(os.Getenv("OFFER_ID"), 10, 64)
+	if err != nil || offer <= 0 {
+		log.Fatal("OFFER_ID required")
+	}
+	onchain, err := chain.Read(ws, cid, 30*time.Second)
+	if err != nil {
+		log.Fatalf("cannot verify against the chain, not locking: %v", err)
+	}
+	if got := hex.EncodeToString(onchain.ID[:]); got != strings.TrimPrefix(cid, "0x") {
+		log.Fatalf("chain returned commitment %s, not locking", got)
+	}
+	if err := approval.Reserve(dir, offer, did, onchain); err != nil {
+		log.Fatalf("not locking: %v", err)
 	}
 
 	cmd := exec.Command(bin)

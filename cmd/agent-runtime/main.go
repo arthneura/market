@@ -168,7 +168,7 @@ func runOnce() error {
 			if lock {
 				log.Printf("[INFO] AUTO-LOCK offer=%d", o.ID)
 				retry(func() error {
-					return runBin("lock-me", "OWNER_DIR="+dir, "COMMITMENT_ID="+cid, "CHAIN_WS="+chainWS)
+					return runBin("lock-me", "OWNER_DIR="+dir, "OFFER_ID="+fmt.Sprint(o.ID), "COMMITMENT_ID="+cid, "CHAIN_WS="+chainWS)
 				})
 			}
 			// AUTO-PULL for buyer once delivery is announced

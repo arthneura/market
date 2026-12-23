@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/arthneura/arthneura-market/internal/announce"
+	"github.com/arthneura/arthneura-market/internal/approval"
 	"github.com/arthneura/arthneura-market/internal/offersign"
 	"github.com/arthneura/arthneura-market/pkg/client"
 	"github.com/vedhavyas/go-subkey/v2"
@@ -161,6 +162,7 @@ func offer() {
 	fmt.Printf("FROM_DID=%s\n", item.FromDid)
 	fmt.Printf("TO_DID=%s\n", item.ToDid)
 	fmt.Printf("PRICE=%d\n", item.Price)
+	approval.Record(item.ID, *price, seller)
 }
 
 func sign(msg []byte) ([64]byte, [32]byte, error) {

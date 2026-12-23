@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/arthneura/arthneura-market/internal/announce"
+	"github.com/arthneura/arthneura-market/internal/approval"
 	"github.com/arthneura/arthneura-market/pkg/client"
 )
 
@@ -71,5 +72,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	approval.Record(item.ID, *price, seller)
 	fmt.Printf("OFFER_ID=%d\nLISTING_ID=%d\nFROM_DID=%s\nTO_DID=%s\nPRICE=%d\n", item.ID, item.ListingID, item.FromDid, item.ToDid, item.Price)
 }

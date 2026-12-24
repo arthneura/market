@@ -131,6 +131,10 @@ type EventRecords struct {
 	VectorDb_DisputeCountered        []EventVectorDbDisputeCountered
 	VectorDb_DisputeFinalized        []EventVectorDbDisputeFinalized
 	VectorDb_CommitmentExpired       []EventVectorDbCommitmentExpired
+	VectorDb_SealedRegistered        []EventVectorDbSealedRegistered
+	VectorDb_KeyRevealed             []EventVectorDbKeyRevealed
+	VectorDb_FraudProven             []EventVectorDbFraudProven
+	VectorDb_SealedSettled           []EventVectorDbSealedSettled
 	Escrow_FundsLocked               []EventEscrowFundsLocked
 	Escrow_FundsReleased             []EventEscrowFundsReleased
 	Escrow_FundsRefunded             []EventEscrowFundsRefunded
@@ -308,6 +312,9 @@ func handleHead(ctx context.Context, api *gsrpc.SubstrateAPI, db *store.Store, h
 		log.Printf("COMMITMENT acknowledged id=%s", hex.EncodeToString(e.CommitmentID[:]))
 		setStatus(ctx, db, e.CommitmentID, "acknowledged")
 	}
+	handleSealed(&events, func(id [32]byte, status string) {
+		setStatus(ctx, db, id, status)
+	})
 	for _, e := range events.VectorDb_CommitmentSettled {
 		log.Printf("COMMITMENT settled id=%s", hex.EncodeToString(e.CommitmentID[:]))
 		setStatus(ctx, db, e.CommitmentID, "settled")

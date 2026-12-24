@@ -318,7 +318,7 @@ func handleHead(ctx context.Context, api *gsrpc.SubstrateAPI, db *store.Store, h
 	}
 	for _, e := range events.VectorDb_DisputeCountered {
 		log.Printf("DISPUTE countered id=%s", hex.EncodeToString(e.CommitmentID[:]))
-		setStatus(ctx, db, e.CommitmentID, "disputed")
+		setStatus(ctx, db, e.CommitmentID, "finalized")
 	}
 	for _, e := range events.VectorDb_DisputeFinalized {
 		log.Printf("DISPUTE finalized id=%s", hex.EncodeToString(e.CommitmentID[:]))

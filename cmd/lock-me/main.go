@@ -63,6 +63,13 @@ func main() {
 	if got := hex.EncodeToString(onchain.ID[:]); got != strings.TrimPrefix(cid, "0x") {
 		log.Fatalf("chain returned commitment %s, not locking", got)
 	}
+	sealed, err := chain.IsSealed(ws, cid, 30*time.Second)
+	if err != nil {
+		log.Fatalf("cannot check for a sealed deal, not locking: %v", err)
+	}
+	if sealed {
+		log.Fatal("not locking: sealed commitment, this client cannot verify the data yet")
+	}
 	if err := approval.Reserve(dir, offer, did, onchain); err != nil {
 		log.Fatalf("not locking: %v", err)
 	}

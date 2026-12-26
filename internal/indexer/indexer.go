@@ -313,6 +313,13 @@ func handleHead(ctx context.Context, api *gsrpc.SubstrateAPI, db *store.Store, h
 		log.Printf("COMMITMENT acknowledged id=%s", hex.EncodeToString(e.CommitmentID[:]))
 		setStatus(ctx, db, e.CommitmentID, "acknowledged")
 	}
+	for _, e := range events.VectorDb_SealedRegistered {
+		if db != nil {
+			if err := db.SetCommitmentSealed(ctx, e.CommitmentID[:]); err != nil {
+				log.Printf("mark sealed id=%s: %v", hex.EncodeToString(e.CommitmentID[:]), err)
+			}
+		}
+	}
 	handleSealed(&events, func(id [32]byte, status string) {
 		setStatus(ctx, db, id, status)
 	})

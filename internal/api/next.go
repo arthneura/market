@@ -96,5 +96,10 @@ func nextAction(c store.Commitment, offerID int64) map[string]any {
 		out["ready"] = false
 		out["reason"] = "unknown status"
 	}
+	if c.Sealed && c.Status == "acknowledged" {
+		out["action"] = "reveal_key"
+		out["caller"] = "provider"
+		out["reason"] = "if the reveal window has passed, call settle_sealed"
+	}
 	return out
 }

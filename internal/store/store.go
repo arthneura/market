@@ -23,6 +23,7 @@ type Agent struct {
 }
 
 type Commitment struct {
+	Sealed       bool      `json:"sealed"`
 	CommitmentID string    `json:"commitment_id"`
 	Provider     string    `json:"provider"`
 	Consumer     string    `json:"consumer"`
@@ -148,7 +149,7 @@ func (s *Store) ListCommitments(ctx context.Context) ([]Commitment, error) {
         SELECT commitment_id, provider, consumer, merkle_root,
                COALESCE(total_chunks,0), COALESCE(expires_at,0), COALESCE(block,0),
                COALESCE(status, 'registered'), COALESCE(metadata, ''),
-               delivery_descriptor, delivery_signature
+               delivery_descriptor, delivery_signature, sealed
         FROM commitments
         ORDER BY updated_at DESC
     `)
@@ -176,7 +177,7 @@ func (s *Store) GetCommitment(ctx context.Context, idHex string) (Commitment, er
         SELECT commitment_id, provider, consumer, merkle_root,
                COALESCE(total_chunks,0), COALESCE(expires_at,0), COALESCE(block,0),
                COALESCE(status, 'registered'), COALESCE(metadata, ''),
-               delivery_descriptor, delivery_signature
+               delivery_descriptor, delivery_signature, sealed
         FROM commitments
         WHERE commitment_id = $1
     `, raw)
@@ -213,7 +214,8 @@ func scanCommitment(row scanner) (Commitment, error) {
 	var chunks, expires, block int64
 	var status, meta string
 	var descJSON, sigBytes []byte
-	if err := row.Scan(&id, &provider, &consumer, &root, &chunks, &expires, &block, &status, &meta, &descJSON, &sigBytes); err != nil {
+	var sealed bool
+	if err := row.Scan(&id, &provider, &consumer, &root, &chunks, &expires, &block, &status, &meta, &descJSON, &sigBytes, &sealed); err != nil {
 		if err == pgx.ErrNoRows {
 			return Commitment{}, err
 		}
@@ -230,5 +232,15 @@ func scanCommitment(row scanner) (Commitment, error) {
 		Status:       status,
 		Metadata:     meta,
 	}
+	c.Sealed = sealed
 	return withDelivery(c, descJSON, sigBytes), nil
+}
+
+// SetCommitmentSealed marks a pay-on-key-reveal commitment.
+func (s *Store) SetCommitmentSealed(ctx context.Context, id []byte) error {
+	_, err := s.pool.Exec(ctx, `
+        UPDATE commitments SET sealed = true, updated_at = now()
+        WHERE commitment_id = $1
+    `, id)
+	return err
 }

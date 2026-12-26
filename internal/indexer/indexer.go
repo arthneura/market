@@ -270,7 +270,8 @@ func handleHead(ctx context.Context, api *gsrpc.SubstrateAPI, db *store.Store, h
 	var events EventRecords
 	if err := types.EventRecordsRaw(*raw).DecodeEventRecords(meta, &events); err != nil {
 		log.Printf("block #%d events_bytes=%d decode=%v", head.Number, len(*raw), err)
-		return nil
+		// Keep going: events before the failing one are already decoded.
+		// That one and all after it are lost.
 	}
 
 	for _, e := range events.AgentRegistry_AgentStatusChanged {

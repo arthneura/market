@@ -80,7 +80,12 @@ func nextAction(c store.Commitment, offerID int64) map[string]any {
 		out["caller"] = "provider"
 		out["ready"] = true
 		out["reason"] = ""
-	case "settled", "finalized", "expired":
+	case "revealed":
+		out["action"] = "settle_sealed"
+		out["caller"] = "consumer"
+		out["ready"] = true
+		out["reason"] = "check the data first; prove_fraud if it is wrong"
+	case "settled", "finalized", "expired", "fraud_proven":
 		out["action"] = ""
 		out["caller"] = ""
 		out["ready"] = false

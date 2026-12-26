@@ -26,3 +26,7 @@ func readChain(_, id string, _ time.Duration) (chain.Commitment, error) {
 	c.TotalChunks = total
 	return c, nil
 }
+
+func readPlainRoot(_, _ string, _ time.Duration) ([32]byte, bool, error) {
+	return [32]byte{}, false, nil
+}

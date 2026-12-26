@@ -204,6 +204,18 @@ func main() {
 		log.Printf("chunk %d ok", i)
 	}
 
+	plainRoot, sealed, err := readPlainRoot(ws, cid, timeout)
+	if err != nil {
+		log.Fatalf("cannot check for a sealed deal: %v", err)
+	}
+	if sealed {
+		if err := fetchLeaves(dataClient, base, total, plainRoot, outDir); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("EVIDENCE_DIR=%s\n", outDir)
+		log.Printf("sealed deal: encrypted chunks and leaves match the chain")
+		return
+	}
 	received := filepath.Join(outDir, "received.bin")
 	if err := os.WriteFile(received, all, 0o644); err != nil {
 		log.Fatal(err)

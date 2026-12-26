@@ -1,7 +1,11 @@
 package main
 
 import (
+	"encoding/hex"
+	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 
 	"github.com/arthneura/arthneura-market/internal/merkle"
 )
@@ -37,6 +41,16 @@ func newStoreHandler(dir string, lookup commitmentLookup) http.Handler {
 		chunks, err := chunksFromStore(dir, id, total, root)
 		if err != nil {
 			http.Error(w, "chunks not available", http.StatusNotFound)
+			return
+		}
+		if r.PathValue("rest") == "leaves" {
+			b, err := os.ReadFile(filepath.Join(dir, id, "leaves.bin"))
+			if err != nil || int64(len(b)) != total*32 {
+				http.Error(w, "leaves not available", http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"leaves": hex.EncodeToString(b)})
 			return
 		}
 		r2 := r.Clone(r.Context())

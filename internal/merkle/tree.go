@@ -81,3 +81,14 @@ func Verify(chunk []byte, index, total int, proof [][32]byte, root [32]byte) boo
 	}
 	return h == root && pi == len(proof)
 }
+
+// RootFromLeaves is Root for leaves that are already hashed.
+func RootFromLeaves(leaves [][32]byte) [32]byte {
+	if len(leaves) == 0 {
+		return HashBytes(nil)
+	}
+	for len(leaves) > 1 {
+		leaves = nextLayer(leaves)
+	}
+	return leaves[0]
+}

@@ -67,8 +67,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("cannot check for a sealed deal, not locking: %v", err)
 	}
+	action := "acknowledge"
 	if sealed {
-		log.Fatal("not locking: sealed commitment, this client cannot verify the data yet")
+		if os.Getenv("ARTHNEURA_SEALED") != "1" {
+			log.Fatal("not locking: sealed commitment and ARTHNEURA_SEALED is not 1")
+		}
+		// "lock" also checks the downloaded files against both chain roots.
+		action = "lock"
 	}
 	if err := approval.Reserve(dir, offer, did, onchain); err != nil {
 		log.Fatalf("not locking: %v", err)
@@ -76,7 +81,8 @@ func main() {
 
 	cmd := exec.Command(bin)
 	cmd.Env = append(os.Environ(),
-		"ACTION=acknowledge",
+		"ACTION="+action,
+		"PRICE="+onchain.Price.String(),
 		"CONTROLLER_SEED="+seed,
 		"COMMITMENT_ID="+cid,
 		"CONSUMER_DID="+did,

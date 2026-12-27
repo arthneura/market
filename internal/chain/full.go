@@ -1,5 +1,6 @@
 package chain
 
+import "encoding/binary"
 import "fmt"
 import "math/big"
 
@@ -33,11 +34,16 @@ func decodeFull(b []byte) (Commitment, error) {
 		return c, bad
 	}
 	c.Status = b[i]
+	c.ExpiresAt = binary.LittleEndian.Uint32(b[i+5 : i+9])
 	i += 9
 	switch b[i] {
 	case 0:
 		i++
 	case 1:
+		if i+5 > len(b) {
+			return c, bad
+		}
+		c.LockedAt = binary.LittleEndian.Uint32(b[i+1 : i+5])
 		i += 5
 	default:
 		return c, bad

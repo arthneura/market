@@ -17,6 +17,7 @@ import (
 type Commitment struct {
 	ID, Provider, Consumer, MerkleRoot [32]byte
 	Status                             byte
+	ExpiresAt, LockedAt                uint32
 	Price                              *big.Int
 	TotalChunks                        uint64
 }

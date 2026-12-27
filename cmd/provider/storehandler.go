@@ -33,6 +33,7 @@ func newStoreHandler(dir string, lookup commitmentLookup) http.Handler {
 			http.Error(w, "commitment not found", http.StatusNotFound)
 			return
 		}
+		dir := storeFor(dir, id)
 		root, total, err := lookup(id)
 		if err != nil {
 			http.Error(w, "commitment not found", http.StatusNotFound)
@@ -59,4 +60,16 @@ func newStoreHandler(dir string, lookup commitmentLookup) http.Handler {
 		newHandler(chunks, merkle.Root(chunks)).ServeHTTP(w, r2)
 	})
 	return noSniff(mux)
+}
+
+// storeFor picks ARTHNEURA_SEALED_STORE for ids the main store does not have.
+func storeFor(dir, id string) string {
+	extra := os.Getenv("ARTHNEURA_SEALED_STORE")
+	if extra == "" {
+		return dir
+	}
+	if _, err := os.Stat(filepath.Join(dir, id)); err == nil {
+		return dir
+	}
+	return extra
 }

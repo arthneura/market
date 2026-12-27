@@ -74,7 +74,7 @@ func runOnce() error {
 			log.Println("[INFO] AUTO-PROVIDER starting")
 			bin := filepath.Join(os.Getenv("HOME"), ".arthneura", "bin", "provider")
 			cmd := exec.Command(bin, "-store")
-			cmd.Env = append(os.Environ(), "OWNER_DIR="+dir, "MARKET_URL="+market)
+			cmd.Env = append(os.Environ(), "OWNER_DIR="+dir, "MARKET_URL="+market, "ARTHNEURA_SEALED_STORE="+sealedStore(dir))
 			cmd.Stdout = nil
 			cmd.Stderr = nil
 			if err := cmd.Start(); err == nil {
@@ -87,6 +87,8 @@ func runOnce() error {
 	if chainWS == "" {
 		chainWS = "ws://127.0.0.1:9944"
 	}
+
+	revealSealed(dir, market, chainWS)
 
 	out, err := exec.Command("curl", "-s", market+"/v1/offers").Output()
 	if err != nil {
@@ -111,6 +113,12 @@ func runOnce() error {
 		}
 		if strings.Contains(string(stampOut), "delivery spec missing") {
 			if !sellers.isSeller(o.ListingID, local) {
+				continue
+			}
+			if handled, err := sealedSpec(dir, market, chainWS, o); handled {
+				if err != nil {
+					log.Printf("[WARN] sealed spec offer=%d: %v", o.ID, err)
+				}
 				continue
 			}
 			prep, _, src, err := sellerPayload(dir, o.ListingID, o.Schema)
@@ -139,6 +147,12 @@ func runOnce() error {
 		prov := strings.TrimPrefix(st.ProviderDID, "0x")
 		cons := strings.TrimPrefix(st.ConsumerDID, "0x")
 		if local == prov && (st.CommitmentID == "" || st.CommitmentID == "null") {
+			if handled, err := sealedRegister(dir, market, chainWS, o.ID, stampOut); handled {
+				if err != nil {
+					log.Printf("[WARN] sealed register offer=%d: %v", o.ID, err)
+				}
+				continue
+			}
 			prep, data, src, perr := sellerPayload(dir, o.ListingID, o.Schema)
 			switch {
 			case perr != nil:
@@ -152,6 +166,9 @@ func runOnce() error {
 						"PAYLOAD="+string(data), "CHUNK_MODE="+prep.Mode)
 				})
 			}
+		}
+		if local == prov {
+			adoptCommitment(dir, o.ID, st.CommitmentID)
 		}
 		if local == cons && st.Ready && st.CommitmentID != "" && st.CommitmentID != "null" {
 			cid := strings.TrimPrefix(st.CommitmentID, "0x")

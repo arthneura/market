@@ -67,3 +67,24 @@ func readSealed(ws string, id []byte) ([]byte, error) {
 	}
 	return *raw, nil
 }
+
+// Finalized returns a commitment and a finalized block number.
+func Finalized(ws, cid string, timeout time.Duration) (Commitment, uint32, error) {
+	c, err := Read(ws, cid, timeout)
+	if err != nil {
+		return c, 0, err
+	}
+	api, err := gsrpc.NewSubstrateAPI(ws)
+	if err != nil {
+		return c, 0, err
+	}
+	head, err := api.RPC.Chain.GetFinalizedHead()
+	if err != nil {
+		return c, 0, err
+	}
+	header, err := api.RPC.Chain.GetHeader(head)
+	if err != nil {
+		return c, 0, err
+	}
+	return c, uint32(header.Number), nil
+}

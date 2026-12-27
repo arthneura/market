@@ -89,6 +89,7 @@ func runOnce() error {
 	}
 
 	revealSealed(dir, market, chainWS)
+	driveSealedBuys(dir, chainWS, market)
 
 	out, err := exec.Command("curl", "-s", market+"/v1/offers").Output()
 	if err != nil {
@@ -172,6 +173,9 @@ func runOnce() error {
 		}
 		if local == cons && st.Ready && st.CommitmentID != "" && st.CommitmentID != "null" {
 			cid := strings.TrimPrefix(st.CommitmentID, "0x")
+			if sealedDiscover(dir, chainWS, o, cid) {
+				continue
+			}
 			cOut, _ := exec.Command("curl", "-s", market+"/v1/commitments/"+cid).Output()
 			var c struct {
 				Status string `json:"status"`

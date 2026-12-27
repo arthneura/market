@@ -50,11 +50,14 @@ func loadSealed(path string) (s sealedState, ok bool, err error) {
 }
 
 // saveSealed writes a temp file and renames it, so no partial file is left.
-func saveSealed(path string, s sealedState) error {
+func saveSealed(path string, s sealedState) error { return writeJSON(path, s) }
+
+// writeJSON replaces path atomically.
+func writeJSON(path string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	b, err := json.Marshal(s)
+	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}

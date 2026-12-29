@@ -88,7 +88,7 @@ func runOnce() error {
 		chainWS = "ws://127.0.0.1:9944"
 	}
 
-	revealSealed(dir, market, chainWS)
+	driveSealedSales(dir, chainWS)
 	driveSealedBuys(dir, chainWS, market)
 
 	out, err := exec.Command("curl", "-s", market+"/v1/offers").Output()

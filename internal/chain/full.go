@@ -33,6 +33,7 @@ func decodeFull(b []byte) (Commitment, error) {
 	if i+10 > len(b) {
 		return c, bad
 	}
+	c.Metadata = string(b[i-n : i])
 	c.Status = b[i]
 	c.ExpiresAt = binary.LittleEndian.Uint32(b[i+5 : i+9])
 	i += 9

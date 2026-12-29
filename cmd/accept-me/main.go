@@ -30,6 +30,7 @@ type row struct {
 func main() {
 	id := flag.Int64("offer", 0, "offer id")
 	max := flag.Int64("price", 0, "price you agree to pay (required when you are the buyer)")
+	want := flag.String("schema", "", "schema you expect; refused if the listing differs")
 	flag.Parse()
 	if *id == 0 {
 		log.Fatal("need -offer")
@@ -99,10 +100,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	seller := ""
+	seller, listed := "", ""
 	for _, l := range listings {
 		if l.ID == hit.ListingID {
 			seller = strings.TrimPrefix(l.SellerDid, "0x")
+			listed = l.Schema
 		}
 	}
 	if seller == "" {
@@ -111,6 +113,12 @@ func main() {
 	buyer := seller != did
 	if buyer && *max != hit.Price {
 		log.Fatalf("you are the buyer: pass -price %d only if you agree to pay it", hit.Price)
+	}
+	schemaID := ""
+	if buyer {
+		if schemaID, err = approval.Schema(listed, *want); err != nil {
+			log.Fatal(err)
+		}
 	}
 	msg := client.OfferSignMessage("accept", *id, did, hit.Price, exp.Unix())
 	sig, _, err := announce.Sign(seed, msg)
@@ -133,7 +141,7 @@ func main() {
 		log.Fatalf("accept %d: %s", post.StatusCode, strings.TrimSpace(string(b)))
 	}
 	if buyer {
-		if err := approval.Save(dir, *id, approval.Approval{Price: hit.Price, Seller: seller}); err != nil {
+		if err := approval.Save(dir, *id, approval.Approval{Price: hit.Price, Seller: seller, Schema: schemaID}); err != nil {
 			log.Printf("warning: approval not recorded, lock-me will refuse this offer: %v", err)
 		}
 	}

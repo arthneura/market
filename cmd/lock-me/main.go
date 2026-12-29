@@ -74,6 +74,9 @@ func main() {
 		}
 		// "lock" also checks the downloaded files against both chain roots.
 		action = "lock"
+		if err := approval.CheckSchema(dir, offer, onchain.Metadata); err != nil {
+			log.Fatalf("not locking: %v", err)
+		}
 	}
 	if err := approval.Reserve(dir, offer, did, onchain); err != nil {
 		log.Fatalf("not locking: %v", err)

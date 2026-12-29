@@ -140,6 +140,8 @@ A sealed sale needs a real payload file at `<drawer>/payload/<listing_id>`. The 
 
 Pull and lock happen before the reveal, so the buyer must have every file locally before any money moves.
 
+When the buyer signs or accepts an offer, the approval record keeps the listing's schema. `-schema` on `offer-me`, `owner offer` and `accept-me` refuses a listing that differs from what the buyer expects; without it, the schema is the one the market lists at that moment. `lock-me` then refuses a sealed commitment whose on-chain metadata differs from the approval, or an approval with no schema. The offer signature does not cover the schema. Calling `lock` on `offchain-vector-db` directly skips this check.
+
 ### Deadlines and money
 
 | Situation | Result |

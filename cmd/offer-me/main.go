@@ -19,6 +19,7 @@ func main() {
 	lid := flag.Int64("listing", 0, "listing id")
 	price := flag.Int64("price", 0, "price")
 	exp := flag.Int64("exp", time.Now().Unix()+1800, "unix expiry")
+	want := flag.String("schema", "", "schema you expect; refused if the listing differs")
 	flag.Parse()
 	if *lid <= 0 || *price <= 0 {
 		log.Fatal("need -listing and -price")
@@ -43,10 +44,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	seller := ""
+	seller, listed := "", ""
 	for _, L := range ls {
 		if L.ID == *lid {
 			seller = strings.TrimPrefix(L.SellerDid, "0x")
+			listed = L.Schema
 			break
 		}
 	}
@@ -55,6 +57,10 @@ func main() {
 	}
 	if seller == did {
 		log.Fatal("cannot offer on your own listing")
+	}
+	schemaID, err := approval.Schema(listed, *want)
+	if err != nil {
+		log.Fatal(err)
 	}
 	msg := client.OfferSignMessage("create", *lid, did, *price, *exp)
 	sig, _, err := announce.Sign(seed, msg)
@@ -72,6 +78,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	approval.Record(item.ID, *price, seller)
+	approval.Record(item.ID, *price, seller, schemaID)
 	fmt.Printf("OFFER_ID=%d\nLISTING_ID=%d\nFROM_DID=%s\nTO_DID=%s\nPRICE=%d\n", item.ID, item.ListingID, item.FromDid, item.ToDid, item.Price)
 }

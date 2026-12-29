@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/arthneura/arthneura-market/internal/chain"
 )
 
 // Seller side of pay-on-key-reveal. ARTHNEURA_SEALED=1 starts new sealed
@@ -23,6 +26,7 @@ type sealedState struct {
 	EncRoot      string `json:"enc_root"`
 	TotalChunks  int    `json:"total_chunks"`
 	CommitmentID string `json:"commitment_id,omitempty"`
+	Done         string `json:"done,omitempty"`
 }
 
 var marketHTTP = &http.Client{Timeout: 15 * time.Second}
@@ -88,18 +92,33 @@ func outputValue(out, name string) string {
 	return ""
 }
 
+// sealedTxTimeout bounds reveal and settle, so one stuck client cannot stop
+// the other deals. register_sealed has no limit: killing it can leave a
+// commitment on chain whose id was never saved.
+var sealedTxTimeout = 3 * time.Minute
+
 // runSealed runs the core client with the drawer's key and sealed store.
 func runSealed(dir, ws, action string, env ...string) (string, error) {
 	seed := strings.TrimSpace(string(mustRead(filepath.Join(dir, "controller.seed"))))
 	if seed == "" {
 		return "", fmt.Errorf("no controller.seed: refusing to use a default key")
 	}
-	cmd := exec.Command(filepath.Join(os.Getenv("HOME"), ".arthneura", "bin", "offchain-vector-db"))
+	ctx := context.Background()
+	if action == "reveal" || action == "settle" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, sealedTxTimeout)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, filepath.Join(os.Getenv("HOME"), ".arthneura", "bin", "offchain-vector-db"))
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = append(os.Environ(), "ACTION="+action, "CHAIN_WS="+ws,
 		"CONTROLLER_SEED="+seed, "ARTHNEURA_CHUNK_STORE="+sealedStore(dir))
 	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	log.Printf("[INFO] sealed %s: %s", action, strings.TrimSpace(string(out)))
+	if ctx.Err() != nil {
+		err = fmt.Errorf("%s timed out after %s", action, sealedTxTimeout)
+	}
 	return string(out), err
 }
 
@@ -203,34 +222,87 @@ func adoptCommitment(dir string, offerID int64, cid string) {
 	}
 }
 
-// revealSealed reveals the key of every locked deal. The market status only
-// triggers it; the core client checks the finalized chain before submitting.
-func revealSealed(dir, market, ws string) {
+// sellStep returns the next action ("reveal", "settle" or "") or the terminal
+// state, from the finalized chain.
+func sellStep(status byte, block, lockedAt, expiresAt, checkDeadline uint32) (action, done string) {
+	switch status {
+	case 0: // Pending
+		if block >= expiresAt {
+			return "", "lock_expired"
+		}
+	case 1: // Active
+		if lockedAt == 0 {
+			return "", ""
+		}
+		if block >= lockedAt+revealWindow {
+			return "", "missed"
+		}
+		return "reveal", ""
+	case 6: // Revealed
+		// The pallet lets the seller settle only after the deadline.
+		if checkDeadline > 0 && block > checkDeadline {
+			return "settle", ""
+		}
+	case 2: // Settled
+		return "", "paid"
+	case 4: // DisputeResolved
+		return "", "refunded_fraud"
+	case 5: // Expired
+		return "", "refunded_no_reveal"
+	}
+	return "", ""
+}
+
+// driveSealedSales carries every registered sealed sale to its end. It reads
+// only the chain, so a missed indexer event or a restart changes nothing.
+func driveSealedSales(dir, ws string) {
 	files, _ := filepath.Glob(filepath.Join(dir, "sealed", "*.json"))
-	for _, f := range files {
-		s, _, err := loadSealed(f)
+	for _, path := range files {
+		s, ok, err := loadSealed(path)
 		if err != nil {
 			log.Printf("[ERROR] %v", err)
 			continue
 		}
-		if s.CommitmentID == "" {
+		if !ok || s.CommitmentID == "" || s.Done != "" {
 			continue
 		}
-		res, err := marketHTTP.Get(market + "/v1/commitments/" + s.CommitmentID)
+		done, err := sellOnce(dir, ws, s.CommitmentID)
 		if err != nil {
-			log.Printf("[WARN] sealed status: %v", err)
+			log.Printf("[WARN] sealed sale commitment=%s: %v", s.CommitmentID, err)
+		}
+		if done == "" {
 			continue
 		}
-		var c struct {
-			Status string `json:"status"`
-		}
-		err = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&c)
-		res.Body.Close()
-		if err != nil || c.Status != "acknowledged" {
-			continue
-		}
-		if _, err := runSealed(dir, ws, "reveal", "COMMITMENT_ID="+s.CommitmentID); err != nil {
-			log.Printf("[ERROR] REVEAL FAILED commitment=%s: the seller is penalised if this is not fixed in the reveal window: %v", s.CommitmentID, err)
+		s.Done = done
+		log.Printf("[INFO] sealed sale commitment=%s finished: %s", s.CommitmentID, done)
+		if err := saveSealed(path, s); err != nil {
+			log.Printf("[ERROR] sealed state: %v", err)
 		}
 	}
+}
+
+func sellOnce(dir, ws, cid string) (string, error) {
+	v, err := chain.FinalizedSealed(ws, cid, 30*time.Second)
+	if err != nil {
+		if strings.Contains(err.Error(), "not found on chain") {
+			return "gone", nil
+		}
+		return "", err
+	}
+	action, done := sellStep(v.Status, v.Block, v.LockedAt, v.ExpiresAt, v.CheckDeadline)
+	switch action {
+	case "reveal":
+		if _, err := runSealed(dir, ws, "reveal", "COMMITMENT_ID="+cid); err != nil {
+			log.Printf("[ERROR] REVEAL FAILED commitment=%s: the seller is penalised if this is not fixed in the reveal window: %v", cid, err)
+		}
+	case "settle":
+		out, err := runSealed(dir, ws, "settle", "COMMITMENT_ID="+cid)
+		if err != nil {
+			return "", err
+		}
+		if strings.Contains(out, "paid_seller=true") {
+			return "paid", nil
+		}
+	}
+	return done, nil
 }

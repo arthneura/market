@@ -16,6 +16,7 @@ type limits struct {
 	MaxChunks     int // max total_chunks we accept
 	MaxChunkBytes int // max decoded bytes for one chunk
 	MaxTotalBytes int // max decoded bytes for the whole payload
+	NoEmpty       bool
 }
 
 // maxResp is the max HTTP body size for one /chunks/{i} response
@@ -79,6 +80,9 @@ func fetchChunk(c *http.Client, base string, i, total int, root [32]byte, lim li
 	}
 	if len(raw) > lim.MaxChunkBytes {
 		return nil, fmt.Errorf("chunk %d: %d bytes exceeds limit %d", i, len(raw), lim.MaxChunkBytes)
+	}
+	if lim.NoEmpty && len(raw) == 0 {
+		return nil, fmt.Errorf("chunk %d is empty", i)
 	}
 	if box.Index != i {
 		return nil, &verifyFailError{

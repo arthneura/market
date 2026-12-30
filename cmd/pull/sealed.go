@@ -8,7 +8,20 @@ import (
 	"path/filepath"
 
 	"github.com/arthneura/arthneura-market/internal/merkle"
+	"github.com/arthneura/arthneura-market/internal/payload"
 )
+
+// sealedLimits narrows the limits for a sealed deal: the chain's fraud proof
+// takes at most payload.MaxChunkBytes, so a larger chunk could never be proven
+// wrong. The honest splitter never makes an empty one. The environment can
+// lower the limit, not raise it.
+func sealedLimits(l limits) limits {
+	if l.MaxChunkBytes > payload.MaxChunkBytes {
+		l.MaxChunkBytes = payload.MaxChunkBytes
+	}
+	l.NoEmpty = true
+	return l
+}
 
 // fetchLeaves downloads the plain-tree leaves of a sealed deal and saves them
 // only if they hash to the plain_root on the chain.

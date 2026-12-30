@@ -133,34 +133,40 @@ func byteChunks(data []byte) [][]byte {
 }
 
 // checkCSV applies the csv.v1 rules (docs/schemas/csv.v1.md) to the rows: the
-// header, then at least one row with a company, a domain without :// and an
-// email with an @ that is neither first nor last. The rows are checked as
-// split above, so what is checked is what is committed.
+// header, then at least one row. The rows are checked as split above, so what
+// is checked is what is committed. The size limit counts a newline for every
+// row, because that is the file the buyer rebuilds and checks again.
 func checkCSV(rows [][]byte) error {
 	if len(rows) < 2 {
 		return fmt.Errorf("csv.v1 needs a header and at least one row")
 	}
-	head := splitFields(rows[0])
-	if len(head) < 3 || head[0] != "company" || head[1] != "domain" || head[2] != "email" {
-		return fmt.Errorf("csv.v1 header must be company,domain,email")
+	size := 0
+	for i, r := range rows {
+		size += len(r) + 1
+		if v := CheckChunk(i, r); v != "" {
+			return csvError(i, v)
+		}
 	}
-	for i, r := range rows[1:] {
-		f := splitFields(r)
-		if len(f) < 3 {
-			return fmt.Errorf("csv.v1 row %d is missing columns", i+1)
-		}
-		company, domain, email := f[0], f[1], f[2]
-		if company == "" {
-			return fmt.Errorf("csv.v1 row %d has an empty company", i+1)
-		}
-		if domain == "" || strings.Contains(domain, "://") {
-			return fmt.Errorf("csv.v1 row %d has a bad domain", i+1)
-		}
-		if !strings.Contains(email, "@") || strings.HasPrefix(email, "@") || strings.HasSuffix(email, "@") {
-			return fmt.Errorf("csv.v1 row %d has a bad email", i+1)
-		}
+	if size > MaxBytes {
+		return fmt.Errorf("csv.v1 file is %d bytes with a newline on every row, the limit is %d", size, MaxBytes)
 	}
 	return nil
+}
+
+func csvError(row int, v Violation) error {
+	switch v {
+	case VHeader:
+		return fmt.Errorf("csv.v1 header must be company,domain,email")
+	case VColumns:
+		return fmt.Errorf("csv.v1 row %d is missing columns", row)
+	case VCompany:
+		return fmt.Errorf("csv.v1 row %d has an empty company", row)
+	case VDomain:
+		return fmt.Errorf("csv.v1 row %d has a bad domain", row)
+	case VEmail:
+		return fmt.Errorf("csv.v1 row %d has a bad email", row)
+	}
+	return fmt.Errorf("csv.v1 row %d is not valid: %s", row, v)
 }
 
 func splitFields(row []byte) []string {

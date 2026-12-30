@@ -13,6 +13,9 @@ func TestDecodeFull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if c.Metadata != "csv.v1x" {
+		t.Fatalf("metadata %q", c.Metadata)
+	}
 	if c.Price.Int64() != 1000 || c.Status != 0 {
 		t.Fatalf("price %s status %d", c.Price, c.Status)
 	}

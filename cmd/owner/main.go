@@ -117,20 +117,25 @@ func offer() {
 	price := flag.Int64("price", 0, "price")
 	to := flag.String("to", "", "seller DID hex (optional; loaded from listing)")
 	exp := flag.Int64("exp", time.Now().Unix()+1800, "unix expiry")
+	want := flag.String("schema", "", "schema you expect; refused if the listing differs")
 	flag.Parse()
 	if *lid <= 0 || *price <= 0 {
 		log.Fatal("offer needs -listing and -price")
 	}
 	from := did()
 	seller := strings.TrimPrefix(*to, "0x")
-	if seller == "" {
+	listed := ""
+	{
 		ls, err := market().ListListings()
 		if err != nil {
 			log.Fatal(err)
 		}
 		for _, L := range ls {
 			if L.ID == *lid {
-				seller = strings.TrimPrefix(L.SellerDid, "0x")
+				listed = L.Schema
+				if seller == "" {
+					seller = strings.TrimPrefix(L.SellerDid, "0x")
+				}
 				if *price == 0 {
 					*price = L.Price
 				}
@@ -140,6 +145,10 @@ func offer() {
 	}
 	if seller == "" {
 		log.Fatal("listing not found; pass -to DID")
+	}
+	schemaID, err := approval.Schema(listed, *want)
+	if err != nil {
+		log.Fatal(err)
 	}
 	msg := offersign.Message("create", *lid, from, *price, *exp)
 	sig, _, err := sign(msg)
@@ -162,7 +171,7 @@ func offer() {
 	fmt.Printf("FROM_DID=%s\n", item.FromDid)
 	fmt.Printf("TO_DID=%s\n", item.ToDid)
 	fmt.Printf("PRICE=%d\n", item.Price)
-	approval.Record(item.ID, *price, seller)
+	approval.Record(item.ID, *price, seller, schemaID)
 }
 
 func sign(msg []byte) ([64]byte, [32]byte, error) {

@@ -20,6 +20,7 @@ type Commitment struct {
 	ExpiresAt, LockedAt                uint32
 	Price                              *big.Int
 	TotalChunks                        uint64
+	Metadata                           string // the schema id the provider registered
 }
 
 // Decode reads the SCALE bytes of a VectorCommitment.

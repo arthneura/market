@@ -12,11 +12,13 @@ import (
 	"strings"
 
 	"github.com/arthneura/arthneura-market/internal/chain"
+	"github.com/arthneura/arthneura-market/internal/schema"
 )
 
 type Approval struct {
 	Price      int64  `json:"price"`
 	Seller     string `json:"seller"`
+	Schema     string `json:"schema,omitempty"`
 	Commitment string `json:"commitment,omitempty"`
 }
 
@@ -55,15 +57,54 @@ func Save(dir string, offer int64, a Approval) error {
 }
 
 // Record is called after the buyer signs an offer.
-func Record(offer, price int64, seller string) {
+func Record(offer, price int64, seller, schemaID string) {
 	dir := Dir()
 	if dir == "" {
 		log.Printf("warning: no drawer (OWNER_DIR), approval not recorded: lock-me will refuse offer %d", offer)
 		return
 	}
-	if err := Save(dir, offer, Approval{Price: price, Seller: seller}); err != nil {
+	if err := Save(dir, offer, Approval{Price: price, Seller: seller, Schema: schemaID}); err != nil {
 		log.Printf("warning: approval not recorded, lock-me will refuse offer %d: %v", offer, err)
 	}
+}
+
+// Schema returns the schema the buyer agrees to for a listing. A non-empty
+// want is what the buyer expects, and the listing must match it.
+func Schema(listing, want string) (string, error) {
+	if want == "" {
+		return listing, nil
+	}
+	if err := schema.Same(listing, want); err != nil {
+		return "", fmt.Errorf("listing schema %q, you expect %q: %w", listing, want, err)
+	}
+	return schema.Canonical(want)
+}
+
+// Load reads the approval for an offer.
+func Load(dir string, offer int64) (Approval, error) {
+	var a Approval
+	raw, err := os.ReadFile(path(dir, offer))
+	if err != nil {
+		return a, fmt.Errorf("no approval for offer %d: %w", offer, err)
+	}
+	err = json.Unmarshal(raw, &a)
+	return a, err
+}
+
+// CheckSchema compares the schema recorded in the approval with the metadata
+// of the chain commitment. An approval without a schema is refused.
+func CheckSchema(dir string, offer int64, metadata string) error {
+	a, err := Load(dir, offer)
+	if err != nil {
+		return err
+	}
+	if a.Schema == "" {
+		return fmt.Errorf("the approval for offer %d records no schema", offer)
+	}
+	if err := schema.Same(a.Schema, metadata); err != nil {
+		return fmt.Errorf("approved schema %q, chain commitment says %q", a.Schema, metadata)
+	}
+	return nil
 }
 
 // Reserve checks the chain record against the approval and ties the approval

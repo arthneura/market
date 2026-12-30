@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/arthneura/arthneura-market/internal/approval"
 	"github.com/arthneura/arthneura-market/internal/chain"
 	"github.com/arthneura/arthneura-market/internal/payload"
 )
@@ -168,8 +169,14 @@ func buyOnce(dir, ws, market string, s buyState) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := dataOK(s.Schema, data, c.TotalChunks); err != nil {
-		log.Printf("[WARN] NOT PAYING: data fails %s (%v). The seller can still be paid after the check window. File: %s", s.Schema, err, plain)
+	// The approval is the buyer's own record. The state file's schema came from
+	// the market and is used only for purchases approved without one.
+	schemaID := s.Schema
+	if a, err := approval.Load(dir, s.Offer); err == nil && a.Schema != "" {
+		schemaID = a.Schema
+	}
+	if err := dataOK(schemaID, data, c.TotalChunks); err != nil {
+		log.Printf("[WARN] NOT PAYING: data fails %s (%v). The seller can still be paid after the check window. File: %s", schemaID, err, plain)
 		return "held_schema", nil
 	}
 	out, err = runSealed(dir, ws, "settle", id, store)

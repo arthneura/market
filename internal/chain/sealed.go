@@ -54,6 +54,7 @@ func readSealed(ws string, id []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer api.Client.Close()
 	meta, err := api.RPC.State.GetMetadataLatest()
 	if err != nil {
 		return nil, err

@@ -80,6 +80,7 @@ func read(ws, idHex string) (Commitment, error) {
 	if err != nil {
 		return none, fmt.Errorf("connect %s: %w", ws, err)
 	}
+	defer api.Client.Close()
 	meta, err := api.RPC.State.GetMetadataLatest()
 	if err != nil {
 		return none, err

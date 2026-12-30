@@ -181,6 +181,14 @@ func main() {
 		log.Fatal(err)
 	}
 
+	plainRoot, sealed, err := readPlainRoot(ws, cid, timeout)
+	if err != nil {
+		log.Fatalf("cannot check for a sealed deal: %v", err)
+	}
+	if sealed {
+		lim = sealedLimits(lim)
+	}
+
 	var all []byte
 	var lines [][]byte
 	for i := 0; i < total; i++ {
@@ -204,10 +212,6 @@ func main() {
 		log.Printf("chunk %d ok", i)
 	}
 
-	plainRoot, sealed, err := readPlainRoot(ws, cid, timeout)
-	if err != nil {
-		log.Fatalf("cannot check for a sealed deal: %v", err)
-	}
 	if sealed {
 		if err := fetchLeaves(dataClient, base, total, plainRoot, outDir); err != nil {
 			log.Fatal(err)

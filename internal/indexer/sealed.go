@@ -9,7 +9,8 @@ import (
 
 // Sealed (pay-on-key-reveal) path of pallet-vector-db. register_sealed emits
 // CommitmentRegistered first, so the row already exists as "registered".
-// Then: revealed -> settled, or fraud_proven; no key in time -> expired.
+// Then: revealed -> settled, or fraud_proven (also used for a proven schema
+// violation, which ends the same way); no key in time -> expired.
 // The revealed key is deliberately neither stored nor logged.
 // Field order must match the pallet's Event enum.
 
@@ -36,6 +37,13 @@ type EventVectorDbFraudProven struct {
 	Topics       []types.Hash
 }
 
+type EventVectorDbSchemaViolationProven struct {
+	Phase        types.Phase
+	CommitmentID [32]byte
+	ChunkIndex   types.U64
+	Topics       []types.Hash
+}
+
 type EventVectorDbSealedSettled struct {
 	Phase        types.Phase
 	CommitmentID [32]byte
@@ -55,6 +63,10 @@ func handleSealed(events *EventRecords, set func(id [32]byte, status string)) {
 	}
 	for _, e := range events.VectorDb_FraudProven {
 		log.Printf("SEALED fraud proven id=%s chunk=%d", hex.EncodeToString(e.CommitmentID[:]), uint64(e.ChunkIndex))
+		set(e.CommitmentID, "fraud_proven")
+	}
+	for _, e := range events.VectorDb_SchemaViolationProven {
+		log.Printf("SEALED schema violation id=%s chunk=%d", hex.EncodeToString(e.CommitmentID[:]), uint64(e.ChunkIndex))
 		set(e.CommitmentID, "fraud_proven")
 	}
 	for _, e := range events.VectorDb_SealedSettled {

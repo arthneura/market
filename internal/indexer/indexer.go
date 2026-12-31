@@ -135,6 +135,7 @@ type EventRecords struct {
 	VectorDb_KeyRevealed             []EventVectorDbKeyRevealed
 	VectorDb_FraudProven             []EventVectorDbFraudProven
 	VectorDb_SealedSettled           []EventVectorDbSealedSettled
+	VectorDb_SchemaViolationProven   []EventVectorDbSchemaViolationProven
 	Escrow_FundsLocked               []EventEscrowFundsLocked
 	Escrow_FundsReleased             []EventEscrowFundsReleased
 	Escrow_FundsRefunded             []EventEscrowFundsRefunded

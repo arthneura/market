@@ -50,6 +50,14 @@ func TestSealedEventDecode(t *testing.T) {
 		t.Fatalf("FraudProven: %+v", fraud)
 	}
 
+	var bad EventVectorDbSchemaViolationProven
+	if err := codec.Decode(wire(id[:], []byte{6, 0, 0, 0, 0, 0, 0, 0}), &bad); err != nil {
+		t.Fatal(err)
+	}
+	if bad.CommitmentID != id || bad.ChunkIndex != 6 {
+		t.Fatalf("SchemaViolationProven: %+v", bad)
+	}
+
 	var set EventVectorDbSealedSettled
 	if err := codec.Decode(wire(id[:], []byte{1}), &set); err != nil {
 		t.Fatal(err)
@@ -61,9 +69,10 @@ func TestSealedEventDecode(t *testing.T) {
 
 func TestHandleSealedStatuses(t *testing.T) {
 	events := EventRecords{
-		VectorDb_SealedRegistered: []EventVectorDbSealedRegistered{{CommitmentID: b32(1)}},
-		VectorDb_KeyRevealed:      []EventVectorDbKeyRevealed{{CommitmentID: b32(2)}},
-		VectorDb_FraudProven:      []EventVectorDbFraudProven{{CommitmentID: b32(3)}},
+		VectorDb_SealedRegistered:      []EventVectorDbSealedRegistered{{CommitmentID: b32(1)}},
+		VectorDb_KeyRevealed:           []EventVectorDbKeyRevealed{{CommitmentID: b32(2)}},
+		VectorDb_FraudProven:           []EventVectorDbFraudProven{{CommitmentID: b32(3)}},
+		VectorDb_SchemaViolationProven: []EventVectorDbSchemaViolationProven{{CommitmentID: b32(5)}},
 		VectorDb_SealedSettled: []EventVectorDbSealedSettled{
 			{CommitmentID: b32(2), PaidSeller: true},
 			{CommitmentID: b32(4), PaidSeller: false},
@@ -73,7 +82,7 @@ func TestHandleSealedStatuses(t *testing.T) {
 	handleSealed(&events, func(id [32]byte, status string) {
 		got = append(got, string('0'+rune(id[0]))+":"+status)
 	})
-	want := []string{"2:revealed", "3:fraud_proven", "2:settled", "4:expired"}
+	want := []string{"2:revealed", "3:fraud_proven", "5:fraud_proven", "2:settled", "4:expired"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

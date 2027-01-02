@@ -158,7 +158,7 @@ func buyOnce(dir, ws, market string, s buyState) (string, error) {
 	plain := filepath.Join(files, "received")
 	out, err := runSealed(dir, ws, "check", id, store, "OUT="+plain)
 	switch {
-	case strings.Contains(out, "CHECK=FRAUD"):
+	case refundedByProof(out):
 		return "refunded_fraud", nil
 	case strings.Contains(out, "CheckWindowClosed"):
 		return "fraud_too_late", nil
@@ -184,4 +184,10 @@ func buyOnce(dir, ws, market string, s buyState) (string, error) {
 		return "paid", nil
 	}
 	return "", err
+}
+
+// refundedByProof reports whether check refunded the buyer: with a fraud proof,
+// or with a proof that a row breaks the schema.
+func refundedByProof(out string) bool {
+	return strings.Contains(out, "CHECK=FRAUD") || strings.Contains(out, "CHECK=SCHEMA")
 }

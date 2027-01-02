@@ -37,3 +37,16 @@ func TestDataOK(t *testing.T) {
 		t.Fatal("bad data was accepted")
 	}
 }
+
+func TestRefundedByProof(t *testing.T) {
+	for out, want := range map[string]bool{
+		"CHECK=FRAUD chunk=0 refunded\n":  true,
+		"CHECK=SCHEMA chunk=1 refunded\n": true,
+		"CHECK=OK\n":                      false,
+		"Error: \"key not revealed yet\"": false,
+	} {
+		if got := refundedByProof(out); got != want {
+			t.Errorf("%q: got %v", out, got)
+		}
+	}
+}

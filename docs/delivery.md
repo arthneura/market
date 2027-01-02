@@ -110,7 +110,7 @@ In a plain deal the buyer can fetch the data before paying. In a sealed deal the
 
 The chain holds the price in escrow and decides every outcome. The market carries the offer and the delivery announcement. It never sees the key before the seller puts it on chain.
 
-The automation is off by default. It needs `offchain-vector-db` from `arthneura-core`, including the fix for retrying a failed register (core pull request 60).
+The automation is off by default. It needs `offchain-vector-db` from `arthneura-core`, at core pull request 65 or newer, and a node whose runtime has `prove_schema_violation` (spec version 102).
 
 ### Turning it on
 
@@ -135,12 +135,14 @@ A sealed sale needs a real payload file at `<drawer>/payload/<listing_id>`. The 
 | Pull | Buyer | `pull` fetches the encrypted chunks and the leaves and checks both against the roots on chain. |
 | Lock | Buyer | `lock-me` checks the approval, the client checks the files again, and the price goes into escrow. |
 | Reveal | Seller | The key is published on chain. |
-| Check | Buyer | Every chunk is decrypted and compared with its leaf. |
+| Check | Buyer | Every chunk is decrypted and compared with its leaf. For `csv.v1`, every row is also checked against the schema rules. |
 | Settle | Buyer, or anyone after the check window | The seller is paid. |
 
 Pull and lock happen before the reveal, so the buyer must have every file locally before any money moves.
 
 When the buyer signs or accepts an offer, the approval record keeps the listing's schema. `-schema` on `offer-me`, `owner offer` and `accept-me` refuses a listing that differs from what the buyer expects; without it, the schema is the one the market lists at that moment. `lock-me` then refuses a sealed commitment whose on-chain metadata differs from the approval, or an approval with no schema. The offer signature does not cover the schema. Calling `lock` on `offchain-vector-db` directly skips this check.
+
+`lock` on `offchain-vector-db` also refuses what could never be proven on chain later: a chunk that is empty or over 1024 bytes and, for `csv.v1`, fewer than two chunks, more than 10,000, more than 256 KiB counting a newline on every row, or on-chain metadata that is `csv.v1` with spaces around it.
 
 ### Deadlines and money
 
@@ -149,6 +151,7 @@ When the buyer signs or accepts an offer, the approval record keeps the listing'
 | The buyer does not lock before the commitment expires. | Nothing was locked. |
 | The seller does not reveal within 600 blocks of the lock. | `settle_sealed` refunds the buyer and penalises the seller. Until someone calls it, the price stays in escrow. |
 | A chunk does not match its leaf, and the buyer proves it within 14400 blocks of the reveal. | The buyer is refunded and the seller is penalised. |
+| A `csv.v1` row or header breaks the rules, and the buyer proves it within 14400 blocks of the reveal. | The buyer is refunded and the seller is penalised. The key is already public, so the buyer keeps the data. |
 | The check passes and the buyer settles. | The seller is paid at once. |
 | The buyer does nothing for more than 14400 blocks after the reveal. | Anyone can call `settle_sealed`, and the seller is paid. |
 
@@ -167,13 +170,13 @@ A deal that has finished gets a `done` value in its state file and is not touche
 | `done` | Side | Meaning |
 | --- | --- | --- |
 | `paid` | both | The seller was paid. |
-| `refunded_fraud` | both | A fraud proof was accepted. |
+| `refunded_fraud` | both | A fraud proof or a `csv.v1` row proof was accepted. |
 | `refunded_no_reveal` | both | The buyer was refunded because no key was revealed in time. |
 | `lock_expired` | both | The commitment expired before the price was locked. |
 | `gone` | both | The node has no such commitment. |
 | `missed` | seller | The reveal window closed without a reveal. |
-| `held_schema` | buyer | The data opened correctly but fails the schema rules (`csv.v1` only). The buyer runtime does not pay. |
-| `fraud_too_late` | buyer | The check window closed before a fraud proof was accepted. |
+| `held_schema` | buyer | The client passed the data but the runtime's own `csv.v1` check did not. The buyer runtime does not pay. The two follow the same rules, so this is a safety net. |
+| `fraud_too_late` | buyer | The check window closed before a proof was accepted. |
 
 ### Files
 
@@ -187,8 +190,9 @@ A deal that has finished gets a `done` value in its state file and is not touche
 
 ### Known limitations
 
-- A fraud proof shows only that a chunk differs from what the seller committed to. It cannot show that the data is bad. A seller who commits to worthless data and delivers exactly that cannot be proven wrong.
+- A fraud proof shows only that a chunk differs from what the seller committed to. A `csv.v1` row proof shows only that a row breaks the format rules. Neither can show that the data is false or worthless. Other schemas have no row proof.
 - `held_schema` does not protect the buyer's money. After the check window the seller can settle and is paid.
+- The weight of `prove_schema_violation` is a hand-written value, not a benchmark.
 - If the seller's runtime stops after `register_sealed` and before it saves the commitment id, the offer can be left stuck, or a retry can register a second commitment for it.
 - The indexer does not backfill. An event it misses before the lock can leave the market behind the chain.
 - `check`, `lock-me`, `spec-me` and the runtime's `curl` calls have no outer timeout, so a hung call can delay a reveal.
